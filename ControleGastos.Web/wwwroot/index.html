@@ -1,0 +1,1215 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MapBuy — Gestão Financeira Pessoal &amp; Corporativa</title>
+  <link rel="stylesheet" href="css/styles.css?v=20261127l" />
+  <script src="js/app.js?v=20261127l" defer></script>
+</head>
+<body>
+  <!-- BARRA FINA DE PROGRESSO DE REQUISIÇÕES -->
+  <div id="top-loading-bar" class="top-loading-bar" aria-hidden="true"></div>
+
+  <!-- TELA EXECUTIVA DE COFRE CRIPTOGRAFADO -->
+  <div id="auth-screen" class="auth-screen">
+    <div class="auth-card">
+      <div class="auth-logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" class="icon-svg icon-xl" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+          <path d="M9 12l2 2 4-4" />
+        </svg>
+      </div>
+      <h1 id="auth-title" class="auth-title">MapBuy Cofre Financeiro</h1>
+      <p id="auth-subtitle" class="auth-subtitle">Verificando integridade do cofre criptografado...</p>
+
+      <div class="security-badges">
+        <span class="sec-badge">AES-256-GCM</span>
+        <span class="sec-badge">PBKDF2 210k</span>
+        <span class="sec-badge">C# / .NET 10</span>
+        <span class="sec-badge">Local 127.0.0.1</span>
+      </div>
+
+      <form id="auth-form" class="auth-form">
+        <div class="form-group">
+          <label for="auth-password">Senha mestre</label>
+          <div class="password-field">
+            <input type="password" id="auth-password" class="input input-has-addon" minlength="6" autocomplete="current-password" placeholder="Mínimo de 6 caracteres" required />
+            <button type="button" id="btn-toggle-auth-pwd" class="pwd-toggle-btn" aria-label="Mostrar ou ocultar senha" title="Mostrar ou ocultar senha">
+              <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+            </button>
+          </div>
+          <div id="auth-strength-wrap" class="strength-wrap" hidden>
+            <progress id="auth-strength-meter" class="meter strength-meter" value="0" max="100"></progress>
+            <span id="auth-strength-label" class="strength-label">Força da senha</span>
+          </div>
+        </div>
+
+        <div id="auth-confirm-group" class="form-group" hidden>
+          <label for="auth-password-confirm">Confirmar senha mestre</label>
+          <input type="password" id="auth-password-confirm" class="input" minlength="6" autocomplete="new-password" placeholder="Repita a senha mestre" />
+        </div>
+
+        <div id="auth-error" class="auth-error" hidden></div>
+
+        <button type="submit" id="auth-submit-btn" class="btn btn-primary auth-submit">Desbloquear Cofre</button>
+      </form>
+
+      <p class="auth-foot">
+        Armazenamento criptografado em disco (<code>vault.enc</code>) sem exposição em <code>localStorage</code>.
+      </p>
+    </div>
+  </div>
+
+  <!-- APLICAÇÃO EXECUTIVA PRINCIPAL -->
+  <div id="app-shell" class="app-shell" hidden>
+    <div id="sidebar-overlay" class="sidebar-overlay"></div>
+
+    <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
+      <div class="sidebar-top">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="4" />
+              <path d="M7 15l3-3 3 2 4-5" />
+            </svg>
+          </div>
+          <div class="brand-meta">
+            <div class="brand-title">MapBuy</div>
+            <div class="brand-sub">Gestão Financeira</div>
+          </div>
+          <button type="button" id="btn-sidebar-collapse" class="sidebar-collapse-btn" title="Recolher barra lateral" aria-label="Recolher barra lateral">
+            <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="nav-group-label">Análise</div>
+        <nav class="nav-list">
+          <button type="button" class="nav-item active" data-view="dashboard" title="Visão Geral (1)">
+            <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5" /><rect x="14" y="3" width="7" height="5" rx="1.5" /><rect x="14" y="12" width="7" height="9" rx="1.5" /><rect x="3" y="16" width="7" height="5" rx="1.5" /></svg>
+            <span class="nav-label">Visão Geral</span>
+            <kbd class="nav-kbd">1</kbd>
+          </button>
+          <button type="button" class="nav-item" data-view="transactions" title="Lançamentos (2)">
+            <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" /><circle cx="4" cy="6" r="1" /><circle cx="4" cy="12" r="1" /><circle cx="4" cy="18" r="1" /></svg>
+            <span class="nav-label">Lançamentos</span>
+            <kbd class="nav-kbd">2</kbd>
+          </button>
+        </nav>
+
+        <div class="nav-group-label">Gestão</div>
+        <nav class="nav-list">
+          <button type="button" class="nav-item" data-view="budget" title="Orçamento 50/30/20 (3)">
+            <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83" /><path d="M22 12A10 10 0 0 0 12 2v10z" /></svg>
+            <span class="nav-label">Orçamento 50/30/20</span>
+            <kbd class="nav-kbd">3</kbd>
+          </button>
+          <button type="button" class="nav-item" data-view="cards" title="Cartões e Parcelas (4)">
+            <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2" /><line x1="2" y1="10" x2="22" y2="10" /></svg>
+            <span class="nav-label">Cartões e Parcelas</span>
+            <kbd class="nav-kbd">4</kbd>
+          </button>
+          <button type="button" class="nav-item" data-view="goals" title="Metas e Reserva (5)">
+            <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.5" /></svg>
+            <span class="nav-label">Metas e Reserva</span>
+            <kbd class="nav-kbd">5</kbd>
+          </button>
+          <button type="button" class="nav-item" data-view="banks" title="Bancos e Importação (6)">
+            <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18" /><path d="M3 10h18" /><path d="M5 6l7-3 7 3" /><path d="M4 10v11" /><path d="M9 10v11" /><path d="M15 10v11" /><path d="M20 10v11" /></svg>
+            <span class="nav-label">Bancos &amp; Importação</span>
+            <kbd class="nav-kbd">6</kbd>
+          </button>
+          <button type="button" class="nav-item" data-view="loans" title="Empréstimos (7)">
+            <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1v22" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>
+            <span class="nav-label">Empréstimos</span>
+            <kbd class="nav-kbd">7</kbd>
+          </button>
+          <button type="button" class="nav-item" data-view="advisor" title="Bot &amp; Projeção (8)">
+            <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
+            <span class="nav-label">Bot &amp; Projeção</span>
+            <kbd class="nav-kbd">8</kbd>
+          </button>
+        </nav>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="nav-group-label">Cofre &amp; Segurança</div>
+        <button type="button" id="btn-lock-vault" class="side-action" title="Bloquear Cofre">
+          <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+          <span class="side-label">Bloquear Cofre</span>
+        </button>
+        <button type="button" id="btn-change-password" class="side-action" title="Alterar Senha Mestre">
+          <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" /></svg>
+          <span class="side-label">Alterar Senha</span>
+        </button>
+        <button type="button" id="btn-demo-data" class="side-action" title="Carregar dados de exemplo">
+          <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10.7l-6.1 1.9L12 18.4l-1.9-5.8L4 10.7l6.1-1.9z" /></svg>
+          <span class="side-label">Dados de Exemplo</span>
+        </button>
+        <button type="button" id="btn-export-enc" class="side-action" title="Exportar Backup Criptografado">
+          <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+          <span class="side-label">Backup (.enc)</span>
+        </button>
+        <button type="button" id="btn-restore-enc" class="side-action" title="Restaurar Backup Criptografado">
+          <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
+          <span class="side-label">Restaurar (.enc)</span>
+        </button>
+        <button type="button" id="btn-export-csv" class="side-action" title="Exportar CSV do mês">
+          <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="16" y2="17" /></svg>
+          <span class="side-label">Exportar CSV</span>
+        </button>
+        <button type="button" id="btn-print-report" class="side-action" title="Imprimir ou salvar relatório mensal em PDF">
+          <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9" /><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" /></svg>
+          <span class="side-label">Imprimir / PDF</span>
+        </button>
+        <button type="button" id="btn-reset-data" class="side-action danger" title="Limpar todos os dados">
+          <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /></svg>
+          <span class="side-label">Limpar Tudo</span>
+        </button>
+      </div>
+    </aside>
+
+    <div id="main-area" class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" id="btn-menu-toggle" class="menu-toggle" aria-label="Abrir menu">
+            <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" /></svg>
+          </button>
+          <div>
+            <h1 id="page-title" class="page-title">Visão Geral</h1>
+          </div>
+          <span class="vault-pill">
+            <svg viewBox="0 0 24 24" class="icon-svg icon-xs" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>
+            AES-256 Local
+          </span>
+        </div>
+
+        <div class="topbar-controls">
+          <button type="button" id="btn-command-palette" class="cmd-trigger" title="Busca rápida e comandos (Ctrl+K)">
+            <svg viewBox="0 0 24 24" class="icon-svg icon-sm" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+            <span>Buscar ou comando...</span>
+            <kbd>Ctrl K</kbd>
+          </button>
+
+          <div class="month-selector" aria-label="Seletor de mês">
+            <button type="button" id="btn-prev-month" class="month-nav-btn" aria-label="Mês anterior" title="Mês anterior (Alt+←)">
+              <svg viewBox="0 0 24 24" class="icon-svg icon-sm" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
+            </button>
+            <select id="month-quick-select" class="month-select" aria-label="Selecionar mês de competência"></select>
+            <button type="button" id="btn-next-month" class="month-nav-btn" aria-label="Próximo mês" title="Próximo mês (Alt+→)">
+              <svg viewBox="0 0 24 24" class="icon-svg icon-sm" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
+            </button>
+          </div>
+
+          <button type="button" id="btn-today-month" class="btn btn-secondary btn-sm" hidden>Mês Atual</button>
+
+          <button type="button" id="btn-privacy-toggle" class="btn btn-icon" title="Ocultar ou mostrar valores (P)" aria-label="Alternar modo privacidade"></button>
+          <button type="button" id="btn-theme-toggle" class="btn btn-icon" title="Alternar tema claro/escuro" aria-label="Alternar tema"></button>
+
+          <button type="button" id="btn-new-transaction" class="btn btn-primary" title="Novo Lançamento (N)">
+            <svg viewBox="0 0 24 24" class="icon-svg icon-sm" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+            <span>Novo Lançamento</span>
+            <kbd class="btn-kbd">N</kbd>
+          </button>
+        </div>
+      </header>
+
+      <main class="content-wrap">
+        <div id="global-kpi-bar" class="global-kpi-bar" hidden aria-label="Resumo financeiro do mês"></div>
+
+        <!-- 1. VISÃO GERAL -->
+        <section id="view-dashboard" class="view-section">
+          <div id="welcome-banner" class="welcome-banner" hidden>
+            <div>
+              <h2>Cofre desbloqueado e pronto para operação</h2>
+              <p>Todos os cálculos utilizam precisão decimal exata no servidor C#/.NET 10 com persistência criptografada em AES-256-GCM.</p>
+            </div>
+            <div class="welcome-actions">
+              <button type="button" id="btn-welcome-add" class="btn btn-primary">+ Primeiro Lançamento</button>
+              <button type="button" id="btn-welcome-demo" class="btn btn-secondary">Carregar Dados de Exemplo</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="dashboard-kpis"></div>
+          <div class="quick-strip" id="dashboard-quick-strip"></div>
+
+          <div class="grid-asymmetric">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Saúde Financeira e Diagnóstico</h2>
+                  <p class="card-subtitle">Índice composto por poupança, aderência a limites, reserva e cartões</p>
+                </div>
+              </div>
+              <div id="health-widget"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Alocação 50 / 30 / 20</h2>
+                  <p class="card-subtitle">Execução frente à meta sobre a receita líquida</p>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" data-goto="budget">Configurar</button>
+              </div>
+              <div id="dashboard-buckets"></div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Fluxo de Caixa (6 Meses)</h2>
+                  <p id="cashflow-subtitle" class="card-subtitle">Evolução mensal de receitas, despesas e saldo</p>
+                </div>
+              </div>
+              <div id="chart-cashflow" class="chart-container"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Despesas por Categoria</h2>
+                  <p class="card-subtitle">Participação percentual no mês selecionado</p>
+                </div>
+              </div>
+              <div id="chart-donut" class="chart-container"></div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Faturas de Cartão</h2>
+                  <p class="card-subtitle">Competência atual e limite disponível</p>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" data-goto="cards">Gerenciar Cartões</button>
+              </div>
+              <div id="dashboard-cards-summary"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Movimentações Recentes</h2>
+                  <p class="card-subtitle">Últimos lançamentos da competência</p>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" data-goto="transactions">Ver Extrato</button>
+              </div>
+              <div id="dashboard-recent-tx"></div>
+            </div>
+          </div>
+
+          <div class="card mt-18">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Próximos Vencimentos do Mês</h2>
+                <p class="card-subtitle">Faturas de cartão e parcelas de empréstimos ordenadas por dia de vencimento</p>
+              </div>
+            </div>
+            <div id="dashboard-upcoming-bills"></div>
+          </div>
+        </section>
+
+        <!-- 2. LANÇAMENTOS -->
+        <section id="view-transactions" class="view-section" hidden>
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Extrato de Lançamentos</h2>
+                <p class="card-subtitle">Filtre por tipo, categoria, natureza ou clique nos cabeçalhos para ordenar</p>
+              </div>
+              <div class="inline-actions">
+                <button type="button" id="btn-clone-fixed" class="btn btn-secondary btn-sm">Clonar fixas do mês anterior</button>
+                <button type="button" id="btn-tx-add" class="btn btn-primary btn-sm">+ Novo Lançamento</button>
+              </div>
+            </div>
+
+            <div class="chip-bar" id="tx-quick-chips" role="group" aria-label="Filtros rápidos">
+              <button type="button" class="chip active" data-chip="all">Todos</button>
+              <button type="button" class="chip" data-chip="income">Receitas</button>
+              <button type="button" class="chip" data-chip="expense">Despesas</button>
+              <button type="button" class="chip" data-chip="fixa">Apenas Fixas</button>
+              <button type="button" class="chip" data-chip="variavel">Apenas Variáveis</button>
+              <button type="button" class="chip" data-chip="credito">No Cartão</button>
+            </div>
+
+            <div class="filter-bar">
+              <input type="search" id="filter-search" class="input" placeholder="Buscar por descrição ou observação..." />
+              <select id="filter-type" class="select">
+                <option value="all">Todos os tipos</option>
+                <option value="income">Receitas</option>
+                <option value="expense">Despesas</option>
+              </select>
+              <select id="filter-category" class="select">
+                <option value="all">Todas categorias</option>
+              </select>
+              <select id="filter-nature" class="select">
+                <option value="all">Fixa e Variável</option>
+                <option value="fixa">Apenas Fixas</option>
+                <option value="variavel">Apenas Variáveis</option>
+              </select>
+              <select id="filter-payment" class="select">
+                <option value="all">Todos pagamentos</option>
+                <option value="pix">Pix</option>
+                <option value="debito">Débito</option>
+                <option value="dinheiro">Dinheiro</option>
+                <option value="credito">Cartão de Crédito</option>
+              </select>
+              <button type="button" id="btn-clear-filters" class="btn btn-secondary btn-sm">Limpar</button>
+            </div>
+
+            <div id="tx-filter-summary" class="filter-summary-bar"></div>
+
+            <div id="tx-batch-bar" class="batch-bar" hidden>
+              <div id="tx-batch-info" class="batch-info"></div>
+              <div class="batch-actions">
+                <select id="batch-category-select" class="select select-sm" aria-label="Categoria para aplicar em lote"></select>
+                <button type="button" id="btn-batch-apply-cat" class="btn btn-primary btn-sm">Aplicar categoria</button>
+                <button type="button" id="btn-batch-set-fixa" class="btn btn-secondary btn-sm">Fixa</button>
+                <button type="button" id="btn-batch-set-var" class="btn btn-secondary btn-sm">Variável</button>
+                <button type="button" id="btn-batch-delete" class="btn btn-danger btn-sm">Excluir</button>
+                <button type="button" id="btn-batch-clear" class="btn btn-secondary btn-sm">Limpar</button>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="compact-table">
+                <thead>
+                  <tr>
+                    <th class="col-check"><input type="checkbox" id="tx-select-all" aria-label="Selecionar todos os lançamentos visíveis" /></th>
+                    <th><button type="button" class="sort-btn" data-sort="date">Data <span class="sort-ind" id="sort-ind-date">↓</span></button></th>
+                    <th><button type="button" class="sort-btn" data-sort="description">Descrição <span class="sort-ind" id="sort-ind-description"></span></button></th>
+                    <th><button type="button" class="sort-btn" data-sort="category">Categoria <span class="sort-ind" id="sort-ind-category"></span></button></th>
+                    <th>Natureza / Pag.</th>
+                    <th class="num"><button type="button" class="sort-btn sort-btn-right" data-sort="amount">Valor <span class="sort-ind" id="sort-ind-amount"></span></button></th>
+                    <th class="num">Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="tx-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. ORÇAMENTO 50/30/20 -->
+        <section id="view-budget" class="view-section" hidden>
+          <div class="card card-spaced">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Política de Orçamento (Regra 50 / 30 / 20)</h2>
+                <p class="card-subtitle">Defina o percentual ideal de cada bloco sobre sua receita mensal (soma = 100%)</p>
+              </div>
+              <div class="inline-actions" id="budget-presets">
+                <button type="button" class="btn btn-secondary btn-sm" data-preset="50,30,20">50 / 30 / 20 Padrão</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-preset="60,20,20">60 / 20 / 20 Conservador</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-preset="50,20,30">50 / 20 / 30 Acelerado</button>
+              </div>
+            </div>
+            <form id="budget-rule-form" class="rule-editor">
+              <div class="rule-field">
+                <label for="rule-essenciais">Essenciais (%)</label>
+                <input type="number" id="rule-essenciais" class="input" min="0" max="100" step="1" required />
+              </div>
+              <div class="rule-field">
+                <label for="rule-estilo">Estilo de Vida (%)</label>
+                <input type="number" id="rule-estilo" class="input" min="0" max="100" step="1" required />
+              </div>
+              <div class="rule-field">
+                <label for="rule-metas">Metas &amp; Futuro (%)</label>
+                <input type="number" id="rule-metas" class="input" min="0" max="100" step="1" required />
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm">Salvar Regra</button>
+              <span id="rule-sum-hint" class="rule-hint"></span>
+            </form>
+            <div id="budget-buckets-detail" class="mt-18"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Limites Mensais por Categoria</h2>
+                <p class="card-subtitle">Edite o teto mensal diretamente na tabela; alertas disparam em 80% e 100%</p>
+              </div>
+              <button type="button" id="btn-new-category" class="btn btn-primary btn-sm">+ Nova Categoria</button>
+            </div>
+            <div class="table-wrap">
+              <table class="compact-table">
+                <thead>
+                  <tr>
+                    <th>Categoria / Grupo</th>
+                    <th class="num">Gasto</th>
+                    <th class="num">Limite (R$)</th>
+                    <th class="col-progress">Consumo</th>
+                    <th>Status</th>
+                    <th class="num">Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="budget-categories-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. CARTÕES E PARCELAS -->
+        <section id="view-cards" class="view-section" hidden>
+          <div id="missing-installments-banner" class="welcome-banner" hidden></div>
+
+          <div class="card card-spaced">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Cartões de Crédito</h2>
+                <p class="card-subtitle">Selecione um cartão para auditar a fatura ou use + Lançar para registrar uma compra nele</p>
+              </div>
+              <button type="button" id="btn-new-card" class="btn btn-primary btn-sm">+ Novo Cartão</button>
+            </div>
+            <div id="cards-grid" class="cards-grid"></div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 id="selected-card-invoice-title" class="card-title">Fatura do Mês</h2>
+                  <p id="selected-card-invoice-sub" class="card-subtitle">Selecione ou cadastre um cartão</p>
+                </div>
+                <div id="selected-card-invoice-actions"></div>
+              </div>
+              <div id="selected-card-invoice-body"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Projeção de Faturas Futuras (12 Meses)</h2>
+                  <p class="card-subtitle">Parcelamentos comprometidos em todos os cartões</p>
+                </div>
+              </div>
+              <div id="chart-future-invoices" class="chart-container"></div>
+              <div id="future-invoices-table" class="mt-14"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. METAS E RESERVA -->
+        <section id="view-goals" class="view-section" hidden>
+          <div class="card card-spaced">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Reserva de Emergência</h2>
+                <p class="card-subtitle">Colchão financeiro dimensionado sobre os seus custos essenciais mensais</p>
+              </div>
+              <button type="button" id="btn-ef-contribute" class="btn btn-emerald btn-sm">+ Aportar / Ajustar</button>
+            </div>
+            <div id="emergency-fund-widget"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Metas Financeiras</h2>
+                <p class="card-subtitle">Planejamento de objetivos com projeção automática de conclusão</p>
+              </div>
+              <button type="button" id="btn-new-goal" class="btn btn-primary btn-sm">+ Nova Meta</button>
+            </div>
+            <div id="goals-grid" class="goals-grid"></div>
+          </div>
+        </section>
+
+        <!-- 6. BANCOS E IMPORTAÇÃO (OFX/CSV + OPEN FINANCE PLUGGY) -->
+        <section id="view-banks" class="view-section" hidden>
+          <div class="card card-spaced">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Importação Inteligente de Extratos e Faturas (OFX / CSV)</h2>
+                <p class="card-subtitle">100% local e offline: detecção automática de banco brasileiro, regras inteligentes e anti-duplicação</p>
+              </div>
+            </div>
+
+            <form id="form-import-preview" class="import-bar">
+              <div class="form-group">
+                <label for="import-file">Arquivos do banco (.ofx, .qfx ou .csv — aceita vários)</label>
+                <input type="file" id="import-file" class="input" accept=".ofx,.qfx,.csv,text/csv" multiple required />
+              </div>
+              <div class="form-group">
+                <label for="import-source-mode">Origem do arquivo</label>
+                <select id="import-source-mode" class="select">
+                  <option value="auto">Auto-detectar</option>
+                  <option value="account">Extrato de Conta (Pix / Débito)</option>
+                  <option value="card">Fatura de Cartão de Crédito</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="import-target-card">Cartão destino (se for fatura)</label>
+                <select id="import-target-card" class="select">
+                  <option value="">Nenhum / Débito direto</option>
+                </select>
+              </div>
+              <div class="form-group import-btn-col">
+                <button type="submit" class="btn btn-primary">Analisar Arquivos</button>
+              </div>
+            </form>
+
+            <div id="import-preview-panel" class="mt-18" hidden>
+              <div class="filter-summary-bar" id="import-preview-summary"></div>
+              <div class="inline-actions mb-12">
+                <button type="button" id="btn-import-select-new" class="btn btn-secondary btn-sm">Selecionar apenas novos</button>
+                <button type="button" id="btn-import-clear" class="btn btn-secondary btn-sm">Desmarcar todos</button>
+                <button type="button" id="btn-import-confirm" class="btn btn-emerald btn-sm">Confirmar Importação Selecionada</button>
+              </div>
+              <div class="table-wrap">
+                <table class="compact-table">
+                  <thead>
+                    <tr>
+                      <th>Importar</th>
+                      <th>Data</th>
+                      <th>Descrição</th>
+                      <th>Categoria (editável)</th>
+                      <th>Status</th>
+                      <th class="num">Valor</th>
+                    </tr>
+                  </thead>
+                  <tbody id="import-preview-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Open Finance Brasil (Pluggy)</h2>
+                  <p class="card-subtitle">Conexão oficial somente leitura; suas chaves ficam criptografadas no vault.enc</p>
+                </div>
+                <span id="of-status-badge" class="badge badge-variavel">Não configurado</span>
+              </div>
+
+              <form id="form-of-credentials" class="form-grid">
+                <div class="form-group">
+                  <label for="of-client-id">Pluggy Client ID</label>
+                  <input type="text" id="of-client-id" class="input" placeholder="Cole seu Client ID" required />
+                </div>
+                <div class="form-group">
+                  <label for="of-client-secret">Pluggy Client Secret</label>
+                  <input type="password" id="of-client-secret" class="input" placeholder="Cole seu Client Secret" required />
+                </div>
+                <div class="form-group full">
+                  <label class="checkbox-row">
+                    <input type="checkbox" id="of-test-auth" checked />
+                    <span>Validar autenticação na Pluggy antes de salvar</span>
+                  </label>
+                </div>
+                <div class="form-group full inline-actions">
+                  <button type="submit" class="btn btn-primary btn-sm">Salvar Credenciais</button>
+                  <button type="button" id="btn-of-remove-creds" class="btn btn-secondary btn-sm" hidden>Remover Credenciais</button>
+                  <button type="button" id="btn-of-connect-link" class="btn btn-emerald btn-sm" hidden>Gerar Link Open Finance</button>
+                </div>
+              </form>
+
+              <div id="of-connect-box" class="of-url-box mt-14" hidden>
+                <div class="mini-list-title">Link de Autorização Open Finance gerado</div>
+                <p class="mini-list-sub">Abra o link oficial abaixo para autorizar seu banco e, após concluir, cadastre o <code>Item ID</code> retornado ao lado.</p>
+                <a id="of-connect-url-link" class="btn btn-primary btn-sm" href="#" target="_blank" rel="noopener noreferrer">Abrir Pluggy Connect</a>
+              </div>
+
+              <form id="form-of-connection" class="form-grid mt-18">
+                <div class="form-group">
+                  <label for="of-conn-name">Nome do Banco / Conta</label>
+                  <input type="text" id="of-conn-name" class="input" maxlength="60" placeholder="Ex: Itaú Conta, Nubank..." required />
+                </div>
+                <div class="form-group">
+                  <label for="of-conn-item">Item ID (Pluggy)</label>
+                  <input type="text" id="of-conn-item" class="input" placeholder="UUID do Item conectado" required />
+                </div>
+                <div class="form-group">
+                  <label for="of-conn-pay">Tipo padrão dos gastos</label>
+                  <select id="of-conn-pay" class="select">
+                    <option value="pix">Conta Corrente (Pix / Débito)</option>
+                    <option value="debito">Débito</option>
+                    <option value="credito">Cartão de Crédito</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="of-conn-card">Cartão vinculado (se crédito)</label>
+                  <select id="of-conn-card" class="select">
+                    <option value="">Nenhum</option>
+                  </select>
+                </div>
+                <div class="form-group full">
+                  <button type="submit" class="btn btn-secondary btn-sm">+ Vincular Item ID</button>
+                </div>
+              </form>
+
+              <div id="of-connections-list" class="mt-14"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Regras de Categorização Automática</h2>
+                  <p class="card-subtitle">Aplicadas automaticamente em importações OFX/CSV e sincronizações Open Finance</p>
+                </div>
+              </div>
+
+              <form id="form-new-rule" class="rule-form-row">
+                <input type="text" id="rule-keyword" class="input rule-form-kw" maxlength="50" placeholder="Palavra-chave (ex: PETZ, GYMPASS)" required />
+                <select id="rule-category" class="select rule-form-cat" required></select>
+                <select id="rule-nature" class="select rule-form-nat">
+                  <option value="variavel">Variável</option>
+                  <option value="fixa">Fixa</option>
+                </select>
+                <button type="submit" class="btn btn-primary btn-sm">+ Regra</button>
+                <label class="checkbox-row rule-apply-row">
+                  <input type="checkbox" id="rule-apply-existing" checked />
+                  <span>Aplicar também aos lançamentos já importados</span>
+                </label>
+              </form>
+
+              <div class="table-wrap mt-14">
+                <table class="compact-table">
+                  <thead>
+                    <tr>
+                      <th>Palavra-chave</th>
+                      <th>Categoria</th>
+                      <th>Natureza</th>
+                      <th class="num">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rules-table-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 7. EMPRÉSTIMOS -->
+        <section id="view-loans" class="view-section" hidden>
+          <div class="kpi-grid" id="loans-kpis"></div>
+
+          <div class="card card-spaced">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Estratégia Recomendada de Quitação</h2>
+                <p class="card-subtitle">Priorização automática por taxa de juros (Avalanche) ou saldo restante (Bola de Neve)</p>
+              </div>
+              <button type="button" id="btn-new-loan" class="btn btn-primary btn-sm">+ Novo Empréstimo</button>
+            </div>
+            <div id="loans-strategy-box" class="insight-item info"></div>
+          </div>
+
+          <div class="card card-spaced">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Simulador de Quitação Antecipada (Avalanche)</h2>
+                <p class="card-subtitle">Simule quanto tempo e juros você economiza amortizando um valor extra por mês</p>
+              </div>
+            </div>
+            <div class="loan-sim-bar">
+              <div class="loan-sim-field">
+                <label for="loan-sim-extra">Amortização extra mensal (R$)</label>
+                <input type="number" id="loan-sim-extra" class="input" min="0" step="50" value="300" placeholder="Ex: 300" />
+              </div>
+              <div id="loan-sim-result" class="loan-sim-result"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Contratos e Parcelas</h2>
+                <p class="card-subtitle">Acompanhe amortização, juros e registre parcelas pagas</p>
+              </div>
+            </div>
+            <div id="loans-grid" class="goals-grid"></div>
+          </div>
+        </section>
+
+        <!-- 8. BOT & PROJEÇÃO SALARIAL -->
+        <section id="view-advisor" class="view-section" hidden>
+          <div class="grid-asymmetric">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Planejador de Salário &amp; Projeção (12 Meses)</h2>
+                  <p class="card-subtitle">Calcule quanto guardar por mês e veja seu fluxo de caixa futuro com cartões e empréstimos</p>
+                </div>
+              </div>
+
+              <form id="form-profile" class="profile-bar">
+                <div class="form-group">
+                  <label for="prof-salary">Salário líquido mensal (R$)</label>
+                  <input type="number" id="prof-salary" class="input" min="0" step="0.01" placeholder="Ex: 6500" />
+                </div>
+                <div class="form-group">
+                  <label for="prof-savings-pct">Meta de poupança (%)</label>
+                  <input type="number" id="prof-savings-pct" class="input" min="1" max="80" value="20" />
+                </div>
+                <div class="form-group">
+                  <label for="prof-fixed-other">Fixas fora do cartão (R$/mês)</label>
+                  <input type="number" id="prof-fixed-other" class="input" min="0" step="0.01" placeholder="Ex: 1500" />
+                </div>
+                <div class="form-group import-btn-col">
+                  <button type="submit" class="btn btn-primary">Salvar &amp; Projetar</button>
+                </div>
+              </form>
+
+              <div class="kpi-grid mt-14" id="advisor-kpis"></div>
+              <div id="chart-projection-12m" class="chart-container mt-14"></div>
+              <div id="advisor-action-plan" class="insights-list mt-14"></div>
+            </div>
+
+            <div class="card bot-card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">MapBuy Coach (Bot Local)</h2>
+                  <p class="card-subtitle">Assistente financeiro 100% offline sobre os seus dados criptografados</p>
+                </div>
+                <button type="button" id="btn-bot-checkin" class="btn btn-secondary btn-sm">Atualizar Check-in</button>
+              </div>
+
+              <div id="bot-messages" class="bot-messages"></div>
+
+              <div class="chip-bar mt-14" id="bot-quick-prompts"></div>
+
+              <form id="form-bot-ask" class="bot-input-row">
+                <input type="text" id="bot-question" class="input" maxlength="240" placeholder="Pergunte (ex: Simule guardar R$ 800/mês)..." required />
+                <button type="submit" class="btn btn-primary">Enviar</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Detalhamento Mensal Projetado (12 Meses)</h2>
+                <p class="card-subtitle">Cruzamento exato de Salário × Faturas de Cartão × Empréstimos × Fixas</p>
+              </div>
+            </div>
+            <div id="projection-12m-table"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- MODAL: PALETA DE COMANDOS (CTRL+K) -->
+  <div id="modal-command" class="modal-backdrop modal-backdrop-top" hidden role="dialog" aria-modal="true" aria-labelledby="cmd-label">
+    <div class="cmd-card">
+      <div class="cmd-input-row">
+        <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+        <input type="text" id="cmd-input" class="cmd-input" placeholder="Ir para aba, executar ação ou buscar lançamento do mês..." aria-label="Paleta de comandos" />
+        <kbd class="cmd-esc">ESC</kbd>
+      </div>
+      <div id="cmd-results" class="cmd-results"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: LANÇAMENTO -->
+  <div id="modal-transaction" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-tx-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-tx-title" class="modal-title">Novo Lançamento</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-transaction" aria-label="Fechar">×</button>
+      </div>
+      <form id="form-transaction">
+        <input type="hidden" id="tx-id" />
+        <div class="form-grid">
+          <div class="form-group full">
+            <label>Tipo de movimentação</label>
+            <div class="segmented">
+              <button type="button" class="seg-btn active expense" data-tx-type="expense">Despesa</button>
+              <button type="button" class="seg-btn income" data-tx-type="income">Receita</button>
+            </div>
+          </div>
+
+          <div class="form-group full">
+            <label for="tx-description">Descrição</label>
+            <input type="text" id="tx-description" class="input" maxlength="120" placeholder="Ex: Supermercado, Salário, Aluguel..." required />
+          </div>
+
+          <div class="form-group">
+            <label for="tx-amount">Valor total (R$)</label>
+            <input type="number" id="tx-amount" class="input" min="0.01" step="0.01" placeholder="0,00" required />
+          </div>
+
+          <div class="form-group">
+            <label for="tx-date">Data</label>
+            <input type="date" id="tx-date" class="input" required />
+          </div>
+
+          <div class="form-group">
+            <label for="tx-category">Categoria</label>
+            <select id="tx-category" class="select" required></select>
+          </div>
+
+          <div class="form-group">
+            <label for="tx-nature">Natureza</label>
+            <select id="tx-nature" class="select">
+              <option value="variavel">Variável</option>
+              <option value="fixa">Fixa / Recorrente</option>
+            </select>
+          </div>
+
+          <div class="form-group full">
+            <label for="tx-payment">Meio de pagamento</label>
+            <select id="tx-payment" class="select">
+              <option value="pix">Pix</option>
+              <option value="debito">Cartão de Débito</option>
+              <option value="dinheiro">Dinheiro</option>
+              <option value="credito">Cartão de Crédito</option>
+            </select>
+          </div>
+
+          <div id="tx-credit-fields" class="form-group full" hidden>
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="tx-card">Cartão de Crédito</label>
+                <select id="tx-card" class="select"></select>
+              </div>
+              <div class="form-group" id="tx-installments-wrap">
+                <label for="tx-installments">Parcelamento</label>
+                <select id="tx-installments" class="select"></select>
+              </div>
+              <div id="tx-installment-preview" class="form-group full preview-box" hidden></div>
+            </div>
+          </div>
+
+          <div class="form-group full">
+            <label for="tx-notes">Observações (opcional)</label>
+            <input type="text" id="tx-notes" class="input" maxlength="240" placeholder="Detalhes extras..." />
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-transaction">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar Lançamento</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: CARTÃO -->
+  <div id="modal-card" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-card-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-card-title" class="modal-title">Novo Cartão de Crédito</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-card" aria-label="Fechar">×</button>
+      </div>
+      <form id="form-card">
+        <input type="hidden" id="card-id" />
+        <div class="form-grid">
+          <div class="form-group full">
+            <label for="card-name">Nome do cartão</label>
+            <input type="text" id="card-name" class="input" maxlength="60" placeholder="Ex: Nubank, Itaú, Inter..." required />
+          </div>
+          <div class="form-group">
+            <label for="card-limit">Limite total (R$)</label>
+            <input type="number" id="card-limit" class="input" min="1" step="0.01" placeholder="5000,00" required />
+          </div>
+          <div class="form-group">
+            <label for="card-theme">Estilo do cartão</label>
+            <select id="card-theme" class="select">
+              <option value="card-purple">Violeta Executivo</option>
+              <option value="card-orange">Âmbar Corporativo</option>
+              <option value="card-blue">Azul Safira</option>
+              <option value="card-rose">Rubi</option>
+              <option value="card-emerald">Esmeralda</option>
+              <option value="card-dark">Black / Grafite</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="card-closing">Dia do fechamento (1 a 31)</label>
+            <input type="number" id="card-closing" class="input" min="1" max="31" value="8" required />
+          </div>
+          <div class="form-group">
+            <label for="card-due">Dia do vencimento (1 a 31)</label>
+            <input type="number" id="card-due" class="input" min="1" max="31" value="15" required />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-card">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar Cartão</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: CATEGORIA -->
+  <div id="modal-category" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-cat-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-cat-title" class="modal-title">Nova Categoria</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-category" aria-label="Fechar">×</button>
+      </div>
+      <form id="form-category">
+        <input type="hidden" id="cat-id" />
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="cat-name">Nome da categoria</label>
+            <input type="text" id="cat-name" class="input" maxlength="60" placeholder="Ex: Pets, Academia..." required />
+          </div>
+          <div class="form-group">
+            <label for="cat-icon">Sigla / Marcador</label>
+            <input type="text" id="cat-icon" class="input" value="📌" maxlength="4" />
+          </div>
+          <div class="form-group">
+            <label for="cat-type">Tipo</label>
+            <select id="cat-type" class="select">
+              <option value="expense">Despesa</option>
+              <option value="income">Receita</option>
+            </select>
+          </div>
+          <div class="form-group" id="cat-bucket-group">
+            <label for="cat-bucket">Grupo 50/30/20</label>
+            <select id="cat-bucket" class="select">
+              <option value="essenciais">Essenciais (50%)</option>
+              <option value="estilo_vida">Estilo de Vida (30%)</option>
+              <option value="metas_dividas">Metas &amp; Futuro (20%)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="cat-nature">Natureza padrão</label>
+            <select id="cat-nature" class="select">
+              <option value="variavel">Variável</option>
+              <option value="fixa">Fixa</option>
+            </select>
+          </div>
+          <div class="form-group" id="cat-limit-group">
+            <label for="cat-limit">Limite mensal (R$)</label>
+            <input type="number" id="cat-limit" class="input" min="0" step="0.01" value="0" />
+          </div>
+          <div class="form-group full">
+            <label for="cat-color">Cor nos gráficos</label>
+            <select id="cat-color" class="select">
+              <option value="#2563eb">Azul</option>
+              <option value="#4f46e5">Índigo</option>
+              <option value="#7c3aed">Roxo</option>
+              <option value="#059669">Esmeralda</option>
+              <option value="#f97316">Laranja</option>
+              <option value="#ec4899">Rosa</option>
+              <option value="#f59e0b">Âmbar</option>
+              <option value="#64748b">Cinza</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-category">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar Categoria</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: META -->
+  <div id="modal-goal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-goal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-goal-title" class="modal-title">Nova Meta Financeira</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-goal" aria-label="Fechar">×</button>
+      </div>
+      <form id="form-goal">
+        <input type="hidden" id="goal-id" />
+        <div class="form-grid">
+          <div class="form-group full">
+            <label for="goal-name">Objetivo</label>
+            <input type="text" id="goal-name" class="input" maxlength="80" placeholder="Ex: Quitar cartão, Viagem, Entrada do carro..." required />
+          </div>
+          <div class="form-group">
+            <label for="goal-target">Valor alvo (R$)</label>
+            <input type="number" id="goal-target" class="input" min="1" step="0.01" required />
+          </div>
+          <div class="form-group">
+            <label for="goal-current">Valor já acumulado (R$)</label>
+            <input type="number" id="goal-current" class="input" min="0" step="0.01" value="0" required />
+          </div>
+          <div class="form-group">
+            <label for="goal-monthly">Aporte mensal planejado (R$)</label>
+            <input type="number" id="goal-monthly" class="input" min="0" step="0.01" value="300" />
+          </div>
+          <div class="form-group">
+            <label for="goal-deadline">Prazo desejado (opcional)</label>
+            <input type="date" id="goal-deadline" class="input" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-goal">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar Meta</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: EMPRÉSTIMO -->
+  <div id="modal-loan" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-loan-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-loan-title" class="modal-title">Novo Empréstimo / Dívida</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-loan" aria-label="Fechar">×</button>
+      </div>
+      <form id="form-loan">
+        <input type="hidden" id="loan-id" />
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="loan-name">Nome / Contrato</label>
+            <input type="text" id="loan-name" class="input" maxlength="80" placeholder="Ex: Empréstimo Pessoal, Financiamento..." required />
+          </div>
+          <div class="form-group">
+            <label for="loan-lender">Banco / Instituição</label>
+            <input type="text" id="loan-lender" class="input" maxlength="60" placeholder="Ex: Nubank, Itaú..." />
+          </div>
+          <div class="form-group">
+            <label for="loan-principal">Valor contratado (R$)</label>
+            <input type="number" id="loan-principal" class="input" min="0" step="0.01" placeholder="10000,00" />
+          </div>
+          <div class="form-group">
+            <label for="loan-installment">Valor da parcela mensal (R$)</label>
+            <input type="number" id="loan-installment" class="input" min="0.01" step="0.01" required />
+          </div>
+          <div class="form-group">
+            <label for="loan-total">Total de parcelas</label>
+            <input type="number" id="loan-total" class="input" min="1" max="480" value="12" required />
+          </div>
+          <div class="form-group">
+            <label for="loan-paid">Parcelas já pagas</label>
+            <input type="number" id="loan-paid" class="input" min="0" max="480" value="0" required />
+          </div>
+          <div class="form-group">
+            <label for="loan-rate">Taxa de juros (% ao mês)</label>
+            <input type="number" id="loan-rate" class="input" min="0" max="100" step="0.01" value="0" />
+          </div>
+          <div class="form-group">
+            <label for="loan-due">Dia de vencimento</label>
+            <input type="number" id="loan-due" class="input" min="1" max="31" value="10" required />
+          </div>
+          <div class="form-group">
+            <label for="loan-start">Mês de início</label>
+            <input type="month" id="loan-start" class="input" required />
+          </div>
+          <div class="form-group">
+            <label for="loan-notes">Observações (opcional)</label>
+            <input type="text" id="loan-notes" class="input" maxlength="240" placeholder="Detalhes do contrato..." />
+          </div>
+          <div class="form-group full">
+            <label class="checkbox-row checkbox-card">
+              <input type="checkbox" id="loan-deduct-salary" checked />
+              <span><strong>Empréstimo Consignado</strong> — desconta automaticamente direto da receita/salário mensal</span>
+            </label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-loan">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar Empréstimo</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: APORTE -->
+  <div id="modal-aporte" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-aporte-title">
+    <div class="modal-card modal-narrow">
+      <div class="modal-header">
+        <h2 id="modal-aporte-title" class="modal-title">Registrar Aporte</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-aporte" aria-label="Fechar">×</button>
+      </div>
+      <form id="form-aporte">
+        <input type="hidden" id="aporte-target-kind" />
+        <input type="hidden" id="aporte-target-id" />
+        <div class="form-grid">
+          <div class="form-group full">
+            <label for="aporte-amount">Valor (R$) — positivo para guardar, negativo para resgatar</label>
+            <input type="number" id="aporte-amount" class="input" step="0.01" required />
+          </div>
+          <div class="form-group full">
+            <label class="checkbox-row">
+              <input type="checkbox" id="aporte-create-tx" checked />
+              <span>Lançar automaticamente no orçamento deste mês (em Metas &amp; Futuro)</span>
+            </label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-aporte">Cancelar</button>
+          <button type="submit" class="btn btn-emerald">Confirmar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ALTERAR SENHA -->
+  <div id="modal-password" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-pwd-title">
+    <div class="modal-card modal-narrow">
+      <div class="modal-header">
+        <h2 id="modal-pwd-title" class="modal-title">Alterar Senha Mestre</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-password" aria-label="Fechar">×</button>
+      </div>
+      <form id="form-change-password">
+        <div class="form-grid">
+          <div class="form-group full">
+            <label for="pwd-current">Senha atual</label>
+            <input type="password" id="pwd-current" class="input" required />
+          </div>
+          <div class="form-group full">
+            <label for="pwd-new">Nova senha (mínimo 6 caracteres)</label>
+            <input type="password" id="pwd-new" class="input" minlength="6" required />
+          </div>
+          <div class="form-group full">
+            <label for="pwd-confirm">Confirmar nova senha</label>
+            <input type="password" id="pwd-confirm" class="input" minlength="6" required />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-password">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Atualizar Senha</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: RESTAURAR BACKUP CRIPTOGRAFADO -->
+  <div id="modal-restore" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-restore-title">
+    <div class="modal-card modal-narrow">
+      <div class="modal-header">
+        <h2 id="modal-restore-title" class="modal-title">Restaurar Backup (.enc)</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-restore" aria-label="Fechar">×</button>
+      </div>
+      <form id="form-restore">
+        <div class="form-grid">
+          <div class="form-group full">
+            <label for="restore-file">Arquivo de backup criptografado (.enc)</label>
+            <input type="file" id="restore-file" class="input" accept=".enc,application/octet-stream" required />
+          </div>
+          <div class="form-group full">
+            <label for="restore-password">Senha do arquivo de backup</label>
+            <input type="password" id="restore-password" class="input" required />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-restore">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Restaurar Cofre</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: CONFIRMAÇÃO -->
+  <div id="modal-confirm" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-confirm-title">
+    <div class="modal-card modal-narrow">
+      <div class="modal-header">
+        <h2 id="modal-confirm-title" class="modal-title">Confirmar ação</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-confirm" aria-label="Fechar">×</button>
+      </div>
+      <p id="modal-confirm-message" class="confirm-msg"></p>
+      <div id="modal-confirm-actions" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+</body>
+</html>

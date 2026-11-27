@@ -1,0 +1,28 @@
+# .NET build / IDE artifacts
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.pdb
+*.cache
+dist/
+
+# Cofre financeiro criptografado e backups locais (NUNCA versionar)
+data/
+ControleGastos.Web/data/
+*.enc
+*.enc.bak
+*.enc.tmp
+
+# Extratos pessoais e exportacoes
+extratos-nubank/
+*.ofx
+*.qfx
+*.csv
+
+# Configuracoes locais e sistema operacional
+appsettings.Development.json
+*.log
+.DS_Store
+Thumbs.db
