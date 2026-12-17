@@ -142,6 +142,49 @@ public static class VaultCryptoService
         }
     }
 
+    internal static bool VerifyPasswordWithKey(string password, byte[] salt, byte[] expectedKey, int iterations = Pbkdf2Iterations)
+    {
+        byte[] candidate = DeriveKey(password, salt, iterations);
+        try
+        {
+            return candidate.Length == expectedKey.Length && CryptographicOperations.FixedTimeEquals(candidate, expectedKey);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(candidate);
+        }
+    }
+
+    internal static VaultState DecryptWithKey(EncryptedVaultEnvelope envelope, byte[] key)
+    {
+        if (!string.Equals(envelope.Cipher, "AES-256-GCM", StringComparison.Ordinal))
+        {
+            throw new CryptographicException("Formato de criptografia não suportado.");
+        }
+
+        byte[] nonce = Convert.FromBase64String(envelope.Nonce);
+        byte[] tag = Convert.FromBase64String(envelope.Tag);
+        byte[] ciphertext = Convert.FromBase64String(envelope.Ciphertext);
+
+        if (nonce.Length != NonceSize || tag.Length != TagSize)
+        {
+            throw new CryptographicException("Metadados criptográficos inválidos.");
+        }
+
+        byte[] plaintext = new byte[ciphertext.Length];
+        try
+        {
+            using var aes = new AesGcm(key, TagSize);
+            aes.Decrypt(nonce, ciphertext, tag, plaintext, AadBytes);
+            return JsonSerializer.Deserialize<VaultState>(plaintext, JsonOptions)
+                ?? throw new CryptographicException("Conteúdo do cofre corrompido.");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+        }
+    }
+
     public static async Task SaveEncryptedFileAsync(string path, EncryptedVaultEnvelope envelope)
     {
         string? dir = Path.GetDirectoryName(path);

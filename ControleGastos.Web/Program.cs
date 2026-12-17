@@ -16,6 +16,7 @@ public static class Program
     {
         WebApplication app = BuildApp(args, out int resolvedPort);
         bool noBrowser = args.Any(a => a.Equals("--no-browser", StringComparison.OrdinalIgnoreCase))
+            || string.Equals(Environment.GetEnvironmentVariable("VELO_NO_BROWSER"), "1", StringComparison.Ordinal)
             || string.Equals(Environment.GetEnvironmentVariable("MAPBUY_NO_BROWSER"), "1", StringComparison.Ordinal);
 
         string url = $"http://127.0.0.1:{resolvedPort}";
@@ -23,10 +24,10 @@ public static class Program
         {
             Console.WriteLine();
             Console.WriteLine("============================================================");
-            Console.WriteLine("  MapBuy — Gestao Financeira Pessoal e Corporativa");
+            Console.WriteLine("  Velo — Gestao Financeira Pessoal e Privada");
             Console.WriteLine($"  Endereco : {url}");
             Console.WriteLine("  Seguranca: AES-256-GCM local (127.0.0.1)");
-            Console.WriteLine("  Mantenha esta janela aberta enquanto utiliza o MapBuy.");
+            Console.WriteLine("  Mantenha esta janela aberta enquanto utiliza o Velo.");
             Console.WriteLine("============================================================");
             Console.WriteLine();
 
@@ -50,15 +51,17 @@ public static class Program
         string[] args,
         string? dataDirOverride = null,
         int? portOverride = null,
-        PluggyOpenFinanceService? pluggyOverride = null)
-        => BuildApp(args, out _, dataDirOverride, portOverride, pluggyOverride);
+        PluggyOpenFinanceService? pluggyOverride = null,
+        FinancialAiAgentService? aiAgentOverride = null)
+        => BuildApp(args, out _, dataDirOverride, portOverride, pluggyOverride, aiAgentOverride);
 
     private static WebApplication BuildApp(
         string[] args,
         out int port,
         string? dataDirOverride = null,
         int? portOverride = null,
-        PluggyOpenFinanceService? pluggyOverride = null)
+        PluggyOpenFinanceService? pluggyOverride = null,
+        FinancialAiAgentService? aiAgentOverride = null)
     {
         string contentRoot = ResolveContentRoot();
         WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -70,7 +73,8 @@ public static class Program
 
         port = ResolvePort(portOverride);
         int activePort = port;
-        string? envDataDir = Environment.GetEnvironmentVariable("MAPBUY_DATA_DIR");
+        string? envDataDir = Environment.GetEnvironmentVariable("VELO_DATA_DIR")
+            ?? Environment.GetEnvironmentVariable("MAPBUY_DATA_DIR");
         string dataDir = dataDirOverride
             ?? (!string.IsNullOrWhiteSpace(envDataDir) ? envDataDir : Path.Combine(contentRoot, "data"));
 
@@ -88,10 +92,12 @@ public static class Program
         var vaultRepo = new VaultRepository(dataDir);
         var sessionService = new SessionAuthService();
         var pluggyService = pluggyOverride ?? new PluggyOpenFinanceService();
+        var aiAgentService = aiAgentOverride ?? new FinancialAiAgentService();
 
         builder.Services.AddSingleton(vaultRepo);
         builder.Services.AddSingleton(sessionService);
         builder.Services.AddSingleton(pluggyService);
+        builder.Services.AddSingleton(aiAgentService);
 
         WebApplication app = builder.Build();
 
@@ -239,10 +245,11 @@ public static class Program
             }
         });
 
-        app.MapPost("/api/auth/lock", (HttpContext ctx, VaultRepository repo, SessionAuthService auth) =>
+        app.MapPost("/api/auth/lock", (HttpContext ctx, VaultRepository repo, SessionAuthService auth, FinancialAiAgentService aiAgent) =>
         {
             repo.Lock();
             auth.InvalidateAll();
+            aiAgent.ClearSessionState();
             ctx.Response.Cookies.Delete(SessionAuthService.SessionCookieName, new CookieOptions { Path = "/" });
             return Results.Ok(new { ok = true });
         });
@@ -278,7 +285,9 @@ public static class Program
 
         app.MapPut("/api/theme", async (ThemeRequest req, VaultRepository repo) =>
         {
-            string theme = req.Theme == "dark" ? "dark" : "light";
+            string theme = req.Theme == "stellar-light" ? "stellar-light"
+                : req.Theme == "light" ? "light"
+                : "dark";
             await repo.MutateAsync(state =>
             {
                 state.Theme = theme;
@@ -287,7 +296,7 @@ public static class Program
             return Results.Ok(new { theme });
         });
 
-        app.MapPost("/api/demo", async (string? month, VaultRepository repo) =>
+        app.MapPost("/api/demo", async (string? month, VaultRepository repo, FinancialAiAgentService aiAgent) =>
         {
             string mKey = FinanceEngine.NormalizeMonthKey(month);
             await repo.MutateAsync(state =>
@@ -302,10 +311,11 @@ public static class Program
                 state.Goals = demo.Goals;
                 return true;
             });
+            aiAgent.ClearSessionState();
             return Results.Ok(new { ok = true });
         });
 
-        app.MapPost("/api/reset", async (VaultRepository repo) =>
+        app.MapPost("/api/reset", async (VaultRepository repo, FinancialAiAgentService aiAgent) =>
         {
             await repo.MutateAsync(state =>
             {
@@ -323,8 +333,10 @@ public static class Program
                 state.OpenFinance = new OpenFinanceConfigModel();
                 state.Loans = [];
                 state.Profile = new FinancialProfileModel();
+                state.AiAgent = new AiAgentConfigModel();
                 return true;
             });
+            aiAgent.ClearSessionState();
             return Results.Ok(new { ok = true });
         });
 
@@ -362,9 +374,11 @@ public static class Program
                         input with { Installments = 1 }, state.Cards, state.Categories);
                     TransactionModel updated = built[0];
 
-                    // Se for edição de uma parcela sem trocar data/cartão, preserva a fatura e o vínculo do parcelamento
+                    // Se for edição de uma parcela sem trocar data/cartão nem informar fatura explícita, preserva a fatura e o vínculo do parcelamento
                     string billingMonth = updated.BillingMonth;
-                    if (prev.InstallmentTotal > 1 && prev.Date == updated.Date && prev.CardId == updated.CardId)
+                    bool hasExplicitBillingMonth = !string.IsNullOrWhiteSpace(input.BillingMonth)
+                        && FinanceEngine.TryParseMonthKey(input.BillingMonth.Trim(), out _, out _);
+                    if (!hasExplicitBillingMonth && prev.InstallmentTotal > 1 && prev.Date == updated.Date && prev.CardId == updated.CardId)
                     {
                         billingMonth = prev.BillingMonth;
                     }
@@ -404,19 +418,26 @@ public static class Program
         {
             try
             {
-                int removed = await repo.MutateAsync(state =>
+                List<TransactionModel> removedItems = await repo.MutateAsync(state =>
                 {
                     TransactionModel? tx = state.Transactions.FirstOrDefault(t => t.Id == id)
                         ?? throw new KeyNotFoundException("Lançamento não encontrado.");
 
+                    List<TransactionModel> targets;
                     if (scope == "group" && !string.IsNullOrEmpty(tx.InstallmentGroupId))
                     {
                         string gid = tx.InstallmentGroupId;
-                        return state.Transactions.RemoveAll(t => t.InstallmentGroupId == gid);
+                        targets = state.Transactions.Where(t => t.InstallmentGroupId == gid).ToList();
+                        state.Transactions.RemoveAll(t => t.InstallmentGroupId == gid);
                     }
-                    return state.Transactions.RemoveAll(t => t.Id == id);
+                    else
+                    {
+                        targets = [tx];
+                        state.Transactions.RemoveAll(t => t.Id == id);
+                    }
+                    return targets;
                 });
-                return Results.Ok(new { removed });
+                return Results.Ok(new { removed = removedItems.Count, deleted = removedItems });
             }
             catch (KeyNotFoundException ex)
             {
@@ -454,9 +475,36 @@ public static class Program
         {
             try
             {
-                int removed = await repo.MutateAsync(state =>
-                    FinanceEngine.BatchDeleteTransactions(state, input));
-                return Results.Ok(new { removed });
+                List<TransactionModel> removedItems = await repo.MutateAsync(state =>
+                {
+                    if (input.Ids is null || input.Ids.Count == 0)
+                    {
+                        throw new ArgumentException("Selecione ao menos um lançamento para excluir.");
+                    }
+                    if (input.Ids.Count > 500)
+                    {
+                        throw new ArgumentException("Limite máximo de 500 lançamentos por exclusão em lote.");
+                    }
+                    var idSet = new HashSet<string>(input.Ids, StringComparer.Ordinal);
+                    List<TransactionModel> targets = state.Transactions.Where(t => idSet.Contains(t.Id)).ToList();
+                    FinanceEngine.BatchDeleteTransactions(state, input);
+                    return targets;
+                });
+                return Results.Ok(new { removed = removedItems.Count, deleted = removedItems });
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+        });
+
+        app.MapPost("/api/transactions/restore", async (RestoreTransactionsInput input, VaultRepository repo) =>
+        {
+            try
+            {
+                int restored = await repo.MutateAsync(state =>
+                    FinanceEngine.RestoreTransactions(state, input.Transactions));
+                return Results.Ok(new { restored });
             }
             catch (ArgumentException ex)
             {
@@ -656,6 +704,20 @@ public static class Program
             }
         });
 
+        app.MapPost("/api/cards/{id}/invoice-clear", async (string id, ClearInvoiceInput input, VaultRepository repo) =>
+        {
+            try
+            {
+                List<TransactionModel> removedItems = await repo.MutateAsync(state =>
+                    FinanceEngine.ClearCardInvoiceMonth(state, id, input.Month));
+                return Results.Ok(new { removed = removedItems.Count, deleted = removedItems });
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return Results.NotFound(new { error = ex.Message });
+            }
+        });
+
         // --- Reserva de Emergência e Metas ---
 
         app.MapPut("/api/emergency-fund/config", async (EmergencyFundConfigInput input, VaultRepository repo) =>
@@ -790,14 +852,14 @@ public static class Program
             string mKey = FinanceEngine.NormalizeMonthKey(month);
             string csv = await repo.ReadAsync(state => FinanceEngine.ExportTransactionsCsv(state, mKey));
             byte[] bytes = Encoding.UTF8.GetBytes(csv);
-            return Results.File(bytes, "text/csv; charset=utf-8", $"mapbuy-lancamentos-{mKey}.csv");
+            return Results.File(bytes, "text/csv; charset=utf-8", $"velo-lancamentos-{mKey}.csv");
         });
 
         app.MapGet("/api/backup/encrypted", async (VaultRepository repo) =>
         {
             byte[] bytes = await repo.GetRawEncryptedBytesAsync();
             string stamp = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            return Results.File(bytes, "application/octet-stream", $"mapbuy-backup-{stamp}.enc");
+            return Results.File(bytes, "application/octet-stream", $"velo-backup-{stamp}.enc");
         });
 
         app.MapPost("/api/backup/restore", async (HttpRequest request, VaultRepository repo) =>
@@ -827,6 +889,19 @@ public static class Program
             catch (CryptographicException)
             {
                 return Results.BadRequest(new { error = "Senha do arquivo de backup incorreta ou arquivo corrompido." });
+            }
+        });
+
+        app.MapPost("/api/backup/rollback", async (VaultRepository repo) =>
+        {
+            try
+            {
+                await repo.RollbackToLastBackupAsync();
+                return Results.Ok(new { ok = true });
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or CryptographicException)
+            {
+                return Results.BadRequest(new { error = ex.Message });
             }
         });
 
@@ -1246,6 +1321,33 @@ public static class Program
             }
         });
 
+        app.MapPost("/api/loans/{id}/unpay", async (string id, VaultRepository repo) =>
+        {
+            try
+            {
+                await repo.MutateAsync(state =>
+                {
+                    LoanModel loan = state.Loans.FirstOrDefault(l => l.Id == id)
+                        ?? throw new KeyNotFoundException("Empréstimo não encontrado.");
+                    if (loan.PaidInstallments <= 0)
+                    {
+                        throw new InvalidOperationException("Nenhuma parcela paga para estornar.");
+                    }
+                    loan.PaidInstallments--;
+                    return true;
+                });
+                return Results.Ok(new { ok = true });
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return Results.NotFound(new { error = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Conflict(new { error = ex.Message });
+            }
+        });
+
         app.MapPatch("/api/loans/{id}/payroll", async (string id, LoanPayrollToggleInput input, VaultRepository repo) =>
         {
             try
@@ -1291,21 +1393,129 @@ public static class Program
             return Results.Ok(new { ok = true });
         });
 
-        app.MapGet("/api/bot/checkin", async (string? month, VaultRepository repo) =>
+        app.MapGet("/api/bot/checkin", async (string? month, bool? ai, VaultRepository repo, FinancialAiAgentService aiAgent, CancellationToken ct) =>
         {
             string mKey = FinanceEngine.NormalizeMonthKey(month);
-            BotReplyDto reply = await repo.ReadAsync(state => FinancialAdvisorBotService.BuildCheckIn(state, mKey));
+            VaultState snapshot = await SnapshotVaultAsync(repo);
+            BotReplyDto reply = await aiAgent.BuildCheckInAsync(snapshot, mKey, useAi: ai == true, ct);
             return Results.Ok(reply);
         });
 
-        app.MapPost("/api/bot/ask", async (BotQuestionInput input, VaultRepository repo) =>
+        app.MapPost("/api/bot/ask", async (BotQuestionInput input, VaultRepository repo, FinancialAiAgentService aiAgent, CancellationToken ct) =>
         {
             string mKey = FinanceEngine.NormalizeMonthKey(input.Month);
-            BotReplyDto reply = await repo.ReadAsync(state => FinancialAdvisorBotService.AnswerQuestion(state, mKey, input.Question));
+            VaultState snapshot = await SnapshotVaultAsync(repo);
+            BotReplyDto reply = await aiAgent.AskAsync(snapshot, mKey, input.Question, ct);
             return Results.Ok(reply);
+        });
+
+        // --- Agente de IA Financeiro (Configuração, Histórico e Ações com Confirmação) ---
+
+        app.MapGet("/api/agent/config", async (VaultRepository repo) =>
+        {
+            AiAgentStatusDto status = await repo.ReadAsync(state => FinancialAiAgentService.BuildStatus(state.AiAgent));
+            return Results.Ok(status);
+        });
+
+        app.MapPut("/api/agent/config", async (AiAgentConfigInput input, VaultRepository repo, FinancialAiAgentService aiAgent, CancellationToken ct) =>
+        {
+            try
+            {
+                AiAgentConfigModel existing = await repo.ReadAsync(state => state.AiAgent ?? new AiAgentConfigModel());
+                AiAgentConfigModel normalized = FinancialAiAgentService.NormalizeAndValidateConfig(existing, input);
+
+                if (input.TestConnection && normalized.Provider != FinancialAiAgentService.ProviderOffline)
+                {
+                    await aiAgent.TestConnectionAsync(normalized, ct);
+                }
+
+                await repo.MutateAsync(state =>
+                {
+                    state.AiAgent = normalized;
+                    return true;
+                });
+
+                return Results.Ok(FinancialAiAgentService.BuildStatus(normalized));
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException or TaskCanceledException)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+        });
+
+        app.MapDelete("/api/agent/config", async (VaultRepository repo) =>
+        {
+            var empty = new AiAgentConfigModel();
+            await repo.MutateAsync(state =>
+            {
+                state.AiAgent = empty;
+                return true;
+            });
+            return Results.Ok(FinancialAiAgentService.BuildStatus(empty));
+        });
+
+        app.MapGet("/api/agent/history", (FinancialAiAgentService aiAgent) =>
+        {
+            return Results.Ok(new { messages = aiAgent.GetHistory() });
+        });
+
+        app.MapPost("/api/agent/reset", (FinancialAiAgentService aiAgent) =>
+        {
+            aiAgent.ClearSessionState();
+            return Results.Ok(new { ok = true });
+        });
+
+        app.MapPost("/api/agent/actions/{id}/confirm", async (string id, VaultRepository repo, FinancialAiAgentService aiAgent) =>
+        {
+            try
+            {
+                FinancialAiAgentService.PendingActionRecord action = aiAgent.GetPendingActionForConfirmation(id);
+                string message = await repo.MutateAsync(state => aiAgent.ApplyActionToState(state, action));
+                aiAgent.MarkActionStatus(id, "confirmed");
+                return Results.Ok(new AgentActionResultDto(id, "confirmed", message, true));
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return Results.NotFound(new { error = ex.Message });
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+        });
+
+        app.MapPost("/api/agent/actions/{id}/reject", (string id, FinancialAiAgentService aiAgent) =>
+        {
+            try
+            {
+                AgentActionResultDto result = aiAgent.RejectAction(id);
+                return Results.Ok(result);
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return Results.NotFound(new { error = ex.Message });
+            }
         });
 
         return app;
+    }
+
+    private static async Task<VaultState> SnapshotVaultAsync(VaultRepository repo)
+    {
+        return await repo.ReadAsync(state =>
+        {
+            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(state, VaultCryptoService.JsonOptions);
+            try
+            {
+                VaultState clone = JsonSerializer.Deserialize<VaultState>(bytes, VaultCryptoService.JsonOptions)!;
+                FinanceEngine.EnsureStateIntegrity(clone);
+                return clone;
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(bytes);
+            }
+        });
     }
 
     private static void SetSessionCookie(HttpContext ctx, string sessionToken)
@@ -1509,22 +1719,24 @@ public static class Program
 
     private static string ResolveContentRoot()
     {
+        static bool HasWebRoot(string dir) => File.Exists(Path.Combine(dir, "wwwroot", "index.html"));
+
         string? processDir = !string.IsNullOrWhiteSpace(Environment.ProcessPath)
             ? Path.GetDirectoryName(Environment.ProcessPath)
             : null;
-        if (!string.IsNullOrEmpty(processDir) && Directory.Exists(Path.Combine(processDir, "wwwroot")))
+        if (!string.IsNullOrEmpty(processDir) && HasWebRoot(processDir))
         {
             return processDir;
         }
 
         string baseDir = AppContext.BaseDirectory;
-        if (Directory.Exists(Path.Combine(baseDir, "wwwroot"))) return baseDir;
+        if (HasWebRoot(baseDir)) return baseDir;
 
         string cwd = Directory.GetCurrentDirectory();
-        if (Directory.Exists(Path.Combine(cwd, "wwwroot"))) return cwd;
+        if (HasWebRoot(cwd)) return cwd;
 
         string subProject = Path.Combine(cwd, "ControleGastos.Web");
-        if (Directory.Exists(Path.Combine(subProject, "wwwroot"))) return subProject;
+        if (HasWebRoot(subProject)) return subProject;
 
         return !string.IsNullOrEmpty(processDir) ? processDir : cwd;
     }

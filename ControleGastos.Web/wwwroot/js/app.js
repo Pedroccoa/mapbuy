@@ -4,12 +4,12 @@
   const VIEW_TITLES = {
     dashboard: 'Visão Geral',
     transactions: 'Lançamentos',
-    budget: 'Orçamento 50/30/20',
-    cards: 'Cartões e Parcelas',
+    budget: 'Orçamento',
+    cards: 'Cartões',
     goals: 'Metas e Reserva',
-    banks: 'Bancos e Importação',
+    banks: 'Importar Extrato',
     loans: 'Empréstimos',
-    advisor: 'Bot & Projeção'
+    advisor: 'Previsão & Assistente'
   };
 
   const PAYMENT_LABELS = {
@@ -33,13 +33,14 @@
     scale: '<svg viewBox="0 0 24 24" class="icon-svg icon-sm" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="3" x2="12" y2="21"/><path d="M5 7h14"/><path d="M3 14l2-7 2 7a2 2 0 0 1-4 0z"/><path d="M17 14l2-7 2 7a2 2 0 0 1-4 0z"/></svg>',
     shield: '<svg viewBox="0 0 24 24" class="icon-svg icon-sm" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
     edit: '<svg viewBox="0 0 24 24" class="icon-svg icon-xs" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" class="icon-svg icon-xs" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
     trash: '<svg viewBox="0 0 24 24" class="icon-svg icon-xs" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>',
     plus: '<svg viewBox="0 0 24 24" class="icon-svg icon-xs" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
     eye: '<svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
     eyeOff: '<svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>'
   };
 
-  const UI_NAV_STORAGE_KEY = 'mapbuy_ui_nav';
+  const UI_NAV_STORAGE_KEY = 'velo_ui_nav';
 
   function loadUiNavState() {
     try {
@@ -80,12 +81,18 @@
   let sortState = { field: 'date', dir: 'desc' };
   let activeChip = 'all';
   let selectedTxIds = new Set();
+  let selectedInvoiceTxIds = new Set();
   let lastFilteredTx = [];
   let cmdActiveIdx = 0;
   let cmdFlatItems = [];
   let importPreviewData = null;
+  let pendingImportFiles = [];
+  let txCatManuallyChanged = false;
+  let txLastPresetDesc = '';
   let botHasLoadedCheckIn = false;
   let botUserAsked = false;
+  let aiAgentConfig = null;
+  let botBusy = false;
 
   function saveUiNavState() {
     try {
@@ -102,12 +109,15 @@
     }
   }
 
+  let lastActivityAt = Date.now();
+
   const filters = {
     search: '',
     type: 'all',
     category: 'all',
     nature: 'all',
-    payment: 'all'
+    payment: 'all',
+    cardId: 'all'
   };
 
   function $(id) {
@@ -165,14 +175,91 @@
     return (months[p[1] - 1] || monthKey) + '/' + String(p[0]).slice(-2);
   }
 
-  function showToast(message, variant) {
+  function showToast(message, variant, action) {
     const container = $('toast-container');
     if (!container) return;
     const toast = document.createElement('div');
     toast.className = 'toast' + (variant ? ' ' + variant : '');
-    toast.textContent = message;
+    const textSpan = document.createElement('span');
+    textSpan.className = 'toast-msg';
+    textSpan.textContent = message;
+    toast.appendChild(textSpan);
+
+    let removed = false;
+    function dismiss() {
+      if (removed) return;
+      removed = true;
+      toast.remove();
+    }
+
+    if (action && typeof action.onClick === 'function') {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toast-action-btn';
+      btn.textContent = action.label || 'Desfazer';
+      btn.addEventListener('click', function () {
+        btn.disabled = true;
+        dismiss();
+        action.onClick();
+      });
+      toast.appendChild(btn);
+    }
+
     container.appendChild(toast);
-    setTimeout(function () { toast.remove(); }, 3400);
+    setTimeout(dismiss, action ? 7500 : 3400);
+  }
+
+  function offerUndoDeletedTransactions(deleted, message) {
+    if (!Array.isArray(deleted) || deleted.length === 0) {
+      showToast(message);
+      return;
+    }
+    showToast(message, '', {
+      label: 'Desfazer',
+      onClick: async function () {
+        try {
+          const res = await api('/api/transactions/restore', {
+            method: 'POST',
+            body: JSON.stringify({ transactions: deleted })
+          });
+          showToast((res.restored || deleted.length) + ' lançamento(s) restaurado(s)!');
+          await refreshOverview();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      }
+    });
+  }
+
+  function findTransactionAnywhere(txId) {
+    if (!overview || !txId) return null;
+    const inMonth = (overview.monthTransactions || []).find(function (t) { return t.id === txId; });
+    if (inMonth) return inMonth;
+    const cards = overview.cards || [];
+    for (let i = 0; i < cards.length; i++) {
+      const hit = (cards[i].invoiceTransactions || []).find(function (t) { return t.id === txId; });
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  function populateBillingMonthOptions(selectEl, baseMonth, includeAuto, extraMonth) {
+    if (!selectEl) return;
+    const anchor = /^\d{4}-\d{2}$/.test(baseMonth || '') ? baseMonth : getCurrentMonthKey();
+    const months = [];
+    for (let offset = -2; offset <= 12; offset++) {
+      months.push(shiftMonthKey(anchor, offset));
+    }
+    if (extraMonth && /^\d{4}-\d{2}$/.test(extraMonth) && months.indexOf(extraMonth) === -1) {
+      months.push(extraMonth);
+      months.sort();
+    }
+    let html = includeAuto ? '<option value="auto">Automática (pela data de fechamento)</option>' : '';
+    html += months.map(function (mk) {
+      const suffix = mk === anchor ? ' (Fatura atual)' : '';
+      return '<option value="' + escapeHtml(mk) + '">Fatura ' + escapeHtml(formatMonthShort(mk)) + suffix + '</option>';
+    }).join('');
+    selectEl.innerHTML = html;
   }
 
   function setLoading(isLoading) {
@@ -227,7 +314,10 @@
         const data = await resp.json();
         if (!resp.ok) throw new Error(data.error || 'Erro ao processar solicitação.');
         if (method !== 'GET' && method !== 'HEAD' &&
-            !url.startsWith('/api/bot/ask') && !url.startsWith('/api/auth/status')) {
+            !url.startsWith('/api/bot/ask') &&
+            !url.startsWith('/api/agent/reset') &&
+            !url.endsWith('/reject') &&
+            !url.startsWith('/api/auth/status')) {
           overviewCache.clear();
         }
         return data;
@@ -271,20 +361,20 @@
     $('auth-error').hidden = true;
 
     if (mode === 'setup') {
-      $('auth-title').textContent = 'Criar Cofre Financeiro';
-      $('auth-subtitle').textContent = customMessage || 'Defina uma senha mestre para proteger seus dados com AES-256-GCM no servidor local C#.';
+      $('auth-title').textContent = 'Bem-vindo ao Velo';
+      $('auth-subtitle').textContent = customMessage || 'Crie uma senha para proteger seus dados financeiros neste computador.';
       $('auth-confirm-group').hidden = false;
       $('auth-strength-wrap').hidden = false;
       $('auth-password').setAttribute('autocomplete', 'new-password');
-      $('auth-submit-btn').textContent = 'Criar e Desbloquear Cofre';
+      $('auth-submit-btn').textContent = 'Criar Senha e Entrar';
       updatePasswordStrength();
     } else {
-      $('auth-title').textContent = 'Cofre Financeiro Bloqueado';
-      $('auth-subtitle').textContent = customMessage || 'Informe sua senha mestre para descriptografar seus dados.';
+      $('auth-title').textContent = 'Entrar no Velo';
+      $('auth-subtitle').textContent = customMessage || 'Digite sua senha para acessar seus lançamentos e previsões.';
       $('auth-confirm-group').hidden = true;
       $('auth-strength-wrap').hidden = true;
       $('auth-password').setAttribute('autocomplete', 'current-password');
-      $('auth-submit-btn').textContent = 'Desbloquear Cofre';
+      $('auth-submit-btn').textContent = 'Entrar';
     }
 
     setTimeout(function () {
@@ -531,12 +621,12 @@
   }
 
   function applyTheme() {
-    const theme = overview && overview.theme === 'dark' ? 'dark' : 'light';
+    const theme = overview && overview.theme === 'stellar-light' ? 'stellar-light' : 'dark';
     document.documentElement.setAttribute('data-theme', theme);
     const btn = $('btn-theme-toggle');
     if (btn) {
       btn.innerHTML = theme === 'dark' ? ICONS.sun : ICONS.moon;
-      btn.title = theme === 'dark' ? 'Mudar para tema claro' : 'Mudar para tema escuro';
+      btn.title = theme === 'dark' ? 'Mudar para Nebulosa Clara' : 'Mudar para Espaço Profundo';
     }
   }
 
@@ -715,6 +805,29 @@
     }).join('') + '</div>';
   }
 
+  function renderCatAvatarSvg(cat) {
+    const color = (cat && cat.color) ? cat.color : '#6366f1';
+    const rawName = (cat && cat.name) ? String(cat.name).trim() : '•';
+    const initial = (rawName.charAt(0) || '•').toUpperCase();
+    return (
+      '<svg class="tx-cat-avatar" viewBox="0 0 32 32" aria-hidden="true">' +
+        '<rect x="1" y="1" width="30" height="30" rx="10" fill="' + escapeHtml(color) + '" fill-opacity="0.15" stroke="' + escapeHtml(color) + '" stroke-opacity="0.28" />' +
+        '<text x="16" y="20.5" text-anchor="middle" fill="' + escapeHtml(color) + '" class="tx-cat-avatar-txt">' + escapeHtml(initial) + '</text>' +
+      '</svg>'
+    );
+  }
+
+  function renderCatPillHtml(cat) {
+    const color = (cat && cat.color) ? cat.color : '#6366f1';
+    const name = (cat && cat.name) ? cat.name : 'Outros';
+    return (
+      '<span class="cat-pill">' +
+        '<svg class="cat-pill-dot" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="' + escapeHtml(color) + '" /></svg>' +
+        '<span>' + escapeHtml(name) + '</span>' +
+      '</span>'
+    );
+  }
+
   function renderDashboard() {
     const s = overview.summary || { totalIncome: 0, totalExpense: 0, balance: 0, savingsRate: 0, fixedExpense: 0, variableExpense: 0, byCategory: [], buckets: {} };
     const comp = overview.comparison || {};
@@ -722,6 +835,51 @@
     const health = overview.health || { score: 0, classification: 'Sem dados', breakdown: { savingsPts: 0, budgetPts: 0, efPts: 0, cardPts: 0 }, insights: [] };
 
     $('welcome-banner').hidden = overview.hasAnyTransactions;
+
+    const heroEl = $('dashboard-hero');
+    if (heroEl) {
+      heroEl.hidden = !overview.hasAnyTransactions;
+      if (overview.hasAnyTransactions) {
+        const monthTitle = formatMonthLong(overview.monthKey);
+        let heroBadgeCls = 'neutral';
+        let heroBadgeText = 'Equilibrado';
+        let heroDescHtml = 'Receitas e despesas estão empatadas neste mês.';
+        if (s.balance > 0) {
+          heroBadgeCls = 'positive';
+          heroBadgeText = 'Saldo positivo';
+          heroDescHtml = 'Você está com <strong class="privacy-val positive-text">' + escapeHtml(formatCurrency(s.balance)) + '</strong> livres no saldo deste mês.';
+        } else if (s.balance < 0) {
+          heroBadgeCls = 'negative';
+          heroBadgeText = 'Atenção no mês';
+          heroDescHtml = 'Suas despesas superam as receitas em <strong class="privacy-val negative-text">' + escapeHtml(formatCurrency(Math.abs(s.balance))) + '</strong> neste mês.';
+        }
+
+        const savingsRateLabel = s.totalIncome > 0
+          ? Number(s.savingsRate).toFixed(1).replace('.', ',') + '%'
+          : '—';
+
+        heroEl.innerHTML =
+          '<div class="dash-hero-main">' +
+            '<div class="dash-hero-top">' +
+              '<span class="dash-hero-pill ' + heroBadgeCls + '">' + heroBadgeText + '</span>' +
+              '<span class="dash-hero-month">' + escapeHtml(monthTitle) + '</span>' +
+            '</div>' +
+            '<h2 class="dash-hero-title">Resumo de ' + escapeHtml(monthTitle) + '</h2>' +
+            '<p class="dash-hero-sub">' + heroDescHtml + '</p>' +
+            '<div class="dash-hero-stats">' +
+              '<div class="dash-hero-stat"><span>Entradas</span><strong class="privacy-val num">' + escapeHtml(formatCurrency(s.totalIncome)) + '</strong></div>' +
+              '<div class="dash-hero-stat"><span>Saídas</span><strong class="privacy-val num">' + escapeHtml(formatCurrency(s.totalExpense)) + '</strong></div>' +
+              '<div class="dash-hero-stat"><span>Economia</span><strong class="num">' + escapeHtml(savingsRateLabel) + '</strong></div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="dash-hero-actions">' +
+            '<button type="button" class="btn btn-primary" data-hero-new-tx>+ Novo Lançamento</button>' +
+            '<button type="button" class="btn btn-secondary" data-goto="banks">Importar Extrato</button>' +
+          '</div>';
+      } else {
+        heroEl.innerHTML = '';
+      }
+    }
 
     const balClass = s.balance >= 0 ? 'positive-text' : 'negative-text';
     const savingsText = s.totalIncome > 0
@@ -889,13 +1047,23 @@
         const badge = cs.isPaid
           ? '<span class="badge badge-paid">Fatura Paga</span>'
           : '<span class="badge badge-open">Em Aberto</span>';
+        const pct = Math.min(100, Number(cs.utilizationPct || 0));
+        const meterCls = pct >= 85 ? 'danger' : (pct >= 65 ? 'warning' : 'indigo');
+        const themeClass = cs.card.themeClass || 'card-purple';
         return (
-          '<div class="mini-list-row">' +
-            '<div>' +
-              '<div class="mini-list-title">' + escapeHtml(cs.card.name) + ' ' + badge + '</div>' +
-              '<div class="mini-list-sub">Disponível: ' + escapeHtml(formatCurrency(cs.availableLimit)) + ' de ' + escapeHtml(formatCurrency(cs.card.limit)) + '</div>' +
+          '<div class="mini-list-row dash-card-row">' +
+            '<div class="dash-card-left">' +
+              '<span class="cc-mini-swatch ' + escapeHtml(themeClass) + '" aria-hidden="true"><span class="cc-mini-swatch-chip"></span></span>' +
+              '<div class="dash-card-meta">' +
+                '<div class="mini-list-title">' + escapeHtml(cs.card.name) + ' ' + badge + '</div>' +
+                '<div class="mini-list-sub">Disp.: ' + escapeHtml(formatCurrency(cs.availableLimit)) + ' de ' + escapeHtml(formatCurrency(cs.card.limit)) + '</div>' +
+                '<progress class="meter meter-thin ' + meterCls + '" value="' + pct.toFixed(1) + '" max="100"></progress>' +
+              '</div>' +
             '</div>' +
-            '<div class="num mini-list-title">' + escapeHtml(formatCurrency(cs.invoiceTotal)) + '</div>' +
+            '<div class="dash-card-right">' +
+              '<div class="num mini-list-title">' + escapeHtml(formatCurrency(cs.invoiceTotal)) + '</div>' +
+              '<div class="mini-list-sub num">' + Math.round(Number(cs.utilizationPct || 0)) + '% do limite</div>' +
+            '</div>' +
           '</div>'
         );
       }).join('');
@@ -914,10 +1082,13 @@
         const cls = tx.type === 'income' ? 'positive-text' : 'negative-text';
         const parcel = tx.installmentTotal > 1 ? ' (' + tx.installmentNumber + '/' + tx.installmentTotal + ')' : '';
         return (
-          '<div class="mini-list-row">' +
-            '<div>' +
-              '<div class="mini-list-title">' + escapeHtml(tx.description + parcel) + '</div>' +
-              '<div class="mini-list-sub">' + escapeHtml(formatDateBR(tx.date)) + ' • ' + escapeHtml(cat ? cat.name : 'Outros') + '</div>' +
+          '<div class="mini-list-row recent-tx-row">' +
+            '<div class="recent-tx-left">' +
+              renderCatAvatarSvg(cat) +
+              '<div class="recent-tx-meta">' +
+                '<div class="mini-list-title">' + escapeHtml(tx.description + parcel) + '</div>' +
+                '<div class="mini-list-sub">' + escapeHtml(formatDateBR(tx.date)) + ' • ' + escapeHtml(cat ? cat.name : 'Outros') + '</div>' +
+              '</div>' +
             '</div>' +
             '<div class="num mini-list-title ' + cls + '">' + sign + ' ' + escapeHtml(formatCurrency(tx.amount)) + '</div>' +
           '</div>'
@@ -1055,7 +1226,7 @@
         '<div class="donut-legend-item">' +
           '<svg class="donut-dot-svg" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="' + escapeHtml(s.color) + '" /></svg>' +
           '<span class="donut-legend-name">' + escapeHtml(s.name) + '</span>' +
-          '<span class="donut-legend-val">' + escapeHtml(formatCurrency(s.spent)) + ' <small>(' + s.pct + '%)</small></span>' +
+          '<span class="donut-legend-val">' + escapeHtml(formatCurrency(s.spent)) + '<span class="donut-pct-pill">' + s.pct + '%</span></span>' +
         '</div>'
       );
     }).join('');
@@ -1064,6 +1235,7 @@
       '<div class="donut-wrap">' +
         '<div>' +
           '<svg viewBox="0 0 ' + size + ' ' + size + '" class="donut-svg" role="img" aria-label="Despesas por categoria">' +
+            '<circle class="donut-track" cx="' + cx + '" cy="' + cy + '" r="' + radius + '" fill="none" stroke-width="' + strokeWidth + '" />' +
             '<g transform="rotate(-90 ' + cx + ' ' + cy + ')">' + circlesSvg + '</g>' +
             '<text x="' + cx + '" y="' + (cy - 5) + '" text-anchor="middle" class="donut-center-label">Total gasto</text>' +
             '<text x="' + cx + '" y="' + (cy + 16) + '" text-anchor="middle" class="donut-center-value">' + escapeHtml(formatCurrency(totalValue)) + '</text>' +
@@ -1117,6 +1289,7 @@
 
     const barsSvg = [];
     const balancePts = [];
+    const balanceCoords = [];
 
     data.forEach(function (d, idx) {
       const centerX = padL + groupW * idx + groupW / 2;
@@ -1129,19 +1302,35 @@
       const detail = d.label + ' — Receitas: ' + formatCurrency(d.income) + ' | Despesas: ' + formatCurrency(d.expense) + ' | Saldo: ' + formatCurrency(d.balance);
 
       barsSvg.push(
-        '<rect class="cf-bar cf-bar-income" x="' + incX.toFixed(1) + '" y="' + incY.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + incH.toFixed(1) + '" rx="4" data-detail="' + escapeHtml(detail) + '" />' +
-        '<rect class="cf-bar cf-bar-expense" x="' + expX.toFixed(1) + '" y="' + expY.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + expH.toFixed(1) + '" rx="4" data-detail="' + escapeHtml(detail) + '" />' +
+        '<rect class="cf-bar cf-bar-income" x="' + incX.toFixed(1) + '" y="' + incY.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + incH.toFixed(1) + '" rx="6" fill="url(#velo-grad-inc)" data-detail="' + escapeHtml(detail) + '" />' +
+        '<rect class="cf-bar cf-bar-expense" x="' + expX.toFixed(1) + '" y="' + expY.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + expH.toFixed(1) + '" rx="6" fill="url(#velo-grad-exp)" data-detail="' + escapeHtml(detail) + '" />' +
         '<text x="' + centerX.toFixed(1) + '" y="' + (height - 10) + '" text-anchor="middle" class="chart-axis-text">' + escapeHtml(d.label) + '</text>'
       );
 
       const clampedBal = Math.max(0, Math.min(maxVal, d.balance));
       const balY = padT + plotH - (clampedBal / maxVal) * plotH;
       balancePts.push(centerX.toFixed(1) + ',' + balY.toFixed(1));
+      balanceCoords.push({ x: centerX.toFixed(1), y: balY.toFixed(1) });
     });
 
     const lineSvg = balancePts.length > 1
-      ? '<polyline class="chart-balance-line" points="' + balancePts.join(' ') + '" />'
+      ? '<polyline class="chart-balance-line" points="' + balancePts.join(' ') + '" />' +
+        balanceCoords.map(function (pt) {
+          return '<circle class="chart-balance-dot" cx="' + pt.x + '" cy="' + pt.y + '" r="3.5" />';
+        }).join('')
       : '';
+
+    const cfDefs =
+      '<defs>' +
+        '<linearGradient id="velo-grad-inc" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0%" stop-color="#34d399" />' +
+          '<stop offset="100%" stop-color="#0d9488" />' +
+        '</linearGradient>' +
+        '<linearGradient id="velo-grad-exp" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0%" stop-color="#fb7185" />' +
+          '<stop offset="100%" stop-color="#db2777" />' +
+        '</linearGradient>' +
+      '</defs>';
 
     container.innerHTML =
       '<div class="chart-legend-inline">' +
@@ -1150,7 +1339,7 @@
         '<span><i class="legend-swatch swatch-balance"></i>Saldo positivo</span>' +
       '</div>' +
       '<svg viewBox="0 0 ' + width + ' ' + height + '" class="bar-svg" role="img" aria-label="Fluxo de caixa dos últimos 6 meses">' +
-        gridLines.join('') + barsSvg.join('') + lineSvg +
+        cfDefs + gridLines.join('') + barsSvg.join('') + lineSvg +
       '</svg>' +
       '<div class="chart-detail-bar"></div>';
 
@@ -1185,8 +1374,12 @@
     const plotW = width - padL - padR;
     const plotH = height - padT - padB;
 
+    let rawMaxTotal = 0;
     let maxVal = 100;
-    data.forEach(function (d) { if (d.total > maxVal) maxVal = d.total; });
+    data.forEach(function (d) {
+      if (d.total > rawMaxTotal) rawMaxTotal = d.total;
+      if (d.total > maxVal) maxVal = d.total;
+    });
     maxVal *= 1.15;
 
     const groupW = plotW / data.length;
@@ -1202,18 +1395,32 @@
       );
     }
 
+    const invDefs =
+      '<defs>' +
+        '<linearGradient id="velo-grad-inv" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0%" stop-color="#38bdf8" />' +
+          '<stop offset="100%" stop-color="#6366f1" />' +
+        '</linearGradient>' +
+        '<linearGradient id="velo-grad-inv-peak" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0%" stop-color="#c084fc" />' +
+          '<stop offset="100%" stop-color="#4f46e5" />' +
+        '</linearGradient>' +
+      '</defs>';
+
     const barsSvg = data.map(function (d, idx) {
       const centerX = padL + groupW * idx + groupW / 2;
       const h = d.total > 0 ? Math.max(4, (d.total / maxVal) * plotH) : 2;
       const x = centerX - barW / 2;
       const y = padT + plotH - h;
+      const isPeak = rawMaxTotal > 0 && d.total === rawMaxTotal;
+      const fillUrl = isPeak ? 'url(#velo-grad-inv-peak)' : 'url(#velo-grad-inv)';
       const detail = 'Fatura ' + d.label + ': ' + formatCurrency(d.total) + ' (' + d.itemCount + ' lançamento(s))';
       const topValText = d.total > 0 ? formatTopBarAmount(d.total, isTwelveView) : '';
       const axisText = isTwelveView
         ? (idx === 0 || d.label.indexOf('Jan/') === 0 ? d.label : d.label.slice(0, 3))
         : d.label;
       return (
-        '<rect class="cf-bar cf-bar-invoice" x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="5" data-detail="' + escapeHtml(detail) + '" />' +
+        '<rect class="cf-bar cf-bar-invoice" x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="7" fill="' + fillUrl + '" data-detail="' + escapeHtml(detail) + '" />' +
         '<text x="' + centerX.toFixed(1) + '" y="' + (y - 6).toFixed(1) + '" text-anchor="middle" class="chart-val-top">' + escapeHtml(topValText) + '</text>' +
         '<text x="' + centerX.toFixed(1) + '" y="' + (height - 10) + '" text-anchor="middle" class="chart-axis-text">' + escapeHtml(axisText) + '</text>'
       );
@@ -1221,7 +1428,7 @@
 
     container.innerHTML =
       '<svg viewBox="0 0 ' + width + ' ' + height + '" class="bar-svg" role="img" aria-label="Projeção de faturas futuras">' +
-        gridLines.join('') + barsSvg +
+        invDefs + gridLines.join('') + barsSvg +
       '</svg>' +
       '<div class="chart-detail-bar"></div>';
 
@@ -1239,6 +1446,7 @@
     filters.type = 'all';
     filters.nature = 'all';
     filters.payment = 'all';
+    filters.cardId = 'all';
 
     if (chip === 'income' || chip === 'expense') filters.type = chip;
     else if (chip === 'fixa' || chip === 'variavel') filters.nature = chip;
@@ -1247,6 +1455,7 @@
     $('filter-type').value = filters.type;
     $('filter-nature').value = filters.nature;
     $('filter-payment').value = filters.payment;
+    if ($('filter-card')) $('filter-card').value = filters.cardId;
     renderTransactionsView();
   }
 
@@ -1258,13 +1467,39 @@
     });
   }
 
+  function updateAdvFilterBadge() {
+    const badge = $('adv-filters-badge');
+    if (!badge) return;
+    let count = 0;
+    if (filters.type !== 'all') count++;
+    if (filters.category !== 'all') count++;
+    if (filters.nature !== 'all') count++;
+    if (filters.payment !== 'all') count++;
+    if (filters.cardId !== 'all') count++;
+    badge.textContent = String(count);
+    badge.hidden = count === 0;
+  }
+
   function renderTransactionsView() {
+    updateAdvFilterBadge();
     const catSelect = $('filter-category');
     catSelect.innerHTML = '<option value="all">Todas categorias</option>' +
       overview.categories.map(function (c) {
         return '<option value="' + escapeHtml(c.id) + '">' + escapeHtml(c.name) + '</option>';
       }).join('');
     catSelect.value = filters.category;
+
+    const cardFilterSel = $('filter-card');
+    if (cardFilterSel) {
+      cardFilterSel.innerHTML = '<option value="all">Todos os cartões</option>' +
+        (overview.cards || []).map(function (cs) {
+          return '<option value="' + escapeHtml(cs.card.id) + '">' + escapeHtml(cs.card.name) + '</option>';
+        }).join('');
+      if (filters.cardId !== 'all' && !(overview.cards || []).some(function (cs) { return cs.card.id === filters.cardId; })) {
+        filters.cardId = 'all';
+      }
+      cardFilterSel.value = filters.cardId;
+    }
 
     const catMap = {};
     overview.categories.forEach(function (c) { catMap[c.id] = c; });
@@ -1277,6 +1512,7 @@
       if (filters.category !== 'all' && tx.categoryId !== filters.category) return false;
       if (filters.nature !== 'all' && tx.nature !== filters.nature) return false;
       if (filters.payment !== 'all' && tx.paymentMethod !== filters.payment) return false;
+      if (filters.cardId !== 'all' && tx.cardId !== filters.cardId) return false;
       if (q && !(tx.description + ' ' + (tx.notes || '')).toLowerCase().includes(q)) return false;
       return true;
     }).sort(function (a, b) {
@@ -1351,11 +1587,12 @@
             '<div class="mini-list-title">' + escapeHtml(tx.description) + parcel + projectedBadge + '</div>' +
             (tx.notes ? '<div class="mini-list-sub">' + escapeHtml(tx.notes) + '</div>' : '') +
           '</td>' +
-          '<td>' + escapeHtml(cat ? cat.name : 'Outros') + '</td>' +
+          '<td>' + renderCatPillHtml(cat) + '</td>' +
           '<td>' + natureBadge + ' <span class="mini-list-sub">' + escapeHtml(payText) + '</span></td>' +
           '<td class="num ' + amtCls + '"><strong>' + sign + ' ' + escapeHtml(formatCurrency(tx.amount)) + '</strong></td>' +
           '<td class="num">' +
             '<div class="row-actions">' +
+              '<button type="button" class="icon-btn" data-dup-tx="' + escapeHtml(tx.id) + '" title="Duplicar lançamento">' + ICONS.copy + '</button>' +
               '<button type="button" class="icon-btn" data-edit-tx="' + escapeHtml(tx.id) + '" title="Editar">' + ICONS.edit + '</button>' +
               '<button type="button" class="icon-btn delete" data-del-tx="' + escapeHtml(tx.id) + '" title="Excluir">' + ICONS.trash + '</button>' +
             '</div>' +
@@ -1477,6 +1714,169 @@
     enhanceNumberInputs($('budget-categories-body'));
   }
 
+  function getDefaultDateForMonth(monthKey) {
+    const mk = /^\d{4}-\d{2}$/.test(monthKey || '') ? monthKey : getCurrentMonthKey();
+    const y = Number(mk.slice(0, 4));
+    const m = Number(mk.slice(5, 7));
+    const maxD = new Date(y, m, 0).getDate();
+    const d = mk === getCurrentMonthKey() ? Math.min(new Date().getDate(), maxD) : Math.min(10, maxD);
+    return mk + '-' + String(d).padStart(2, '0');
+  }
+
+  function updateInvoiceBatchBar(cardSummary) {
+    const bar = $('inv-batch-bar');
+    if (!bar) return;
+    if (!cardSummary || selectedInvoiceTxIds.size === 0) {
+      bar.hidden = true;
+      return;
+    }
+    let selectedSum = 0;
+    (cardSummary.invoiceTransactions || []).forEach(function (tx) {
+      if (selectedInvoiceTxIds.has(tx.id)) {
+        selectedSum += Number(tx.amount || 0);
+      }
+    });
+    bar.hidden = false;
+    $('inv-batch-count').textContent =
+      selectedInvoiceTxIds.size + ' item(ns) marcado(s) • ' + formatCurrency(selectedSum);
+  }
+
+  function updateQuickCardPreview() {
+    const form = $('form-card-quick-tx');
+    const previewEl = $('cq-preview');
+    const modeWrap = $('cq-amount-mode-wrap');
+    if (!form || !previewEl || !overview) return;
+
+    const cardId = form.getAttribute('data-card-id');
+    const cs = (overview.cards || []).find(function (item) { return item.card.id === cardId; });
+    if (!cs) {
+      previewEl.hidden = true;
+      return;
+    }
+
+    const amountVal = Number(($('cq-amount') ? $('cq-amount').value : 0) || 0);
+    const count = Math.max(1, Math.min(24, Number(($('cq-installments') ? $('cq-installments').value : 1) || 1)));
+    const modeInp = $('cq-amount-mode');
+    const amtMode = modeInp ? modeInp.value : 'total';
+    if (modeWrap) modeWrap.hidden = count <= 1;
+
+    const targetBm = $('cq-target-month') ? $('cq-target-month').value : selectedMonth;
+    const dateVal = $('cq-date') ? $('cq-date').value : getDefaultDateForMonth(selectedMonth);
+    let firstMonth = selectedMonth;
+    if (targetBm && targetBm !== 'auto') {
+      firstMonth = targetBm;
+    } else if (/^\d{4}-\d{2}-\d{2}$/.test(dateVal)) {
+      const p = dateVal.split('-').map(Number);
+      const baseM = dateVal.slice(0, 7);
+      firstMonth = p[2] > cs.card.closingDay ? shiftMonthKey(baseM, 1) : baseM;
+    }
+
+    previewEl.hidden = false;
+    if (amountVal > 0 && count > 1) {
+      const totalAmt = amtMode === 'installment' ? amountVal * count : amountVal;
+      const totalCents = Math.round(totalAmt * 100);
+      const baseCents = Math.floor(totalCents / count);
+      const firstParcel = (baseCents + (totalCents - baseCents * count)) / 100;
+      const lastMonth = shiftMonthKey(firstMonth, count - 1);
+      previewEl.innerHTML =
+        'Lançará <strong>' + count + 'x de ' + escapeHtml(formatCurrency(firstParcel)) + '</strong>' +
+        ' (Total <strong>' + escapeHtml(formatCurrency(totalCents / 100)) + '</strong>) • Faturas de <strong>' +
+        escapeHtml(formatMonthShort(firstMonth)) + '</strong> até <strong>' + escapeHtml(formatMonthShort(lastMonth)) + '</strong>.';
+    } else {
+      previewEl.innerHTML =
+        'Entrará diretamente na fatura de <strong>' + escapeHtml(formatMonthShort(firstMonth)) + '</strong> de <strong>' + escapeHtml(cs.card.name) + '</strong>.';
+    }
+  }
+
+  function renderCardQuickAddForm(sel) {
+    const box = $('card-quick-add-box');
+    if (!box) return;
+    if (!sel) {
+      box.hidden = true;
+      box.innerHTML = '';
+      return;
+    }
+
+    const expenseCats = (overview.categories || []).filter(function (c) { return c.type === 'expense'; });
+    const prevForm = $('form-card-quick-tx');
+    const sameCard = prevForm && prevForm.getAttribute('data-card-id') === sel.card.id;
+    const prevCat = sameCard && $('cq-category') ? $('cq-category').value : '';
+    const prevInst = sameCard && $('cq-installments') ? $('cq-installments').value : '1';
+    const prevMode = sameCard && $('cq-amount-mode') ? $('cq-amount-mode').value : 'total';
+    const selectedCat = expenseCats.some(function (c) { return c.id === prevCat; })
+      ? prevCat
+      : (expenseCats[0] ? expenseCats[0].id : '');
+
+    const monthShort = formatMonthShort(overview.monthKey);
+    let instOpts = '';
+    for (let i = 1; i <= 24; i++) {
+      instOpts += '<option value="' + i + '"' + (String(i) === String(prevInst) ? ' selected' : '') + '>' +
+        (i === 1 ? '1x (À vista)' : i + 'x') + '</option>';
+    }
+
+    const catOpts = expenseCats.map(function (c) {
+      return '<option value="' + escapeHtml(c.id) + '"' + (c.id === selectedCat ? ' selected' : '') + '>' + escapeHtml(c.name) + '</option>';
+    }).join('');
+
+    box.hidden = false;
+    box.innerHTML =
+      '<div class="cq-header">' +
+        '<div>' +
+          '<strong>Lançar gasto em ' + escapeHtml(sel.card.name) + '</strong>' +
+          '<span class="cq-sub">Entrada direta na fatura de ' + escapeHtml(monthShort) + ' (ou escolha outro mês)</span>' +
+        '</div>' +
+        '<button type="button" id="cq-full-invoice-btn" class="btn btn-secondary btn-sm">Lançar valor fechado da fatura</button>' +
+      '</div>' +
+      '<form id="form-card-quick-tx" data-card-id="' + escapeHtml(sel.card.id) + '">' +
+        '<div class="cq-grid">' +
+          '<div class="form-group cq-desc-col">' +
+            '<label for="cq-desc">Descrição</label>' +
+            '<input type="text" id="cq-desc" class="input" maxlength="120" placeholder="Ex: Supermercado, iFood, Farmácia..." required />' +
+          '</div>' +
+          '<div class="form-group">' +
+            '<label for="cq-amount">Valor (R$)</label>' +
+            '<input type="number" id="cq-amount" class="input" min="0.01" step="0.01" placeholder="0,00" required />' +
+          '</div>' +
+          '<div class="form-group">' +
+            '<label for="cq-installments">Parcelas</label>' +
+            '<select id="cq-installments" class="select">' + instOpts + '</select>' +
+          '</div>' +
+          '<div class="form-group">' +
+            '<label for="cq-category">Categoria</label>' +
+            '<select id="cq-category" class="select">' + catOpts + '</select>' +
+          '</div>' +
+          '<div class="form-group">' +
+            '<label for="cq-target-month">Fatura destino</label>' +
+            '<select id="cq-target-month" class="select"></select>' +
+          '</div>' +
+          '<div class="form-group">' +
+            '<label for="cq-date">Data da compra</label>' +
+            '<input type="date" id="cq-date" class="input" value="' + escapeHtml(getDefaultDateForMonth(overview.monthKey)) + '" required />' +
+          '</div>' +
+          '<div class="form-group cq-submit-col">' +
+            '<button type="submit" class="btn btn-primary">+ Lançar na Fatura</button>' +
+          '</div>' +
+        '</div>' +
+        '<div id="cq-amount-mode-wrap" class="cq-mode-row" hidden>' +
+          '<span class="cq-mode-label">O valor acima representa:</span>' +
+          '<input type="hidden" id="cq-amount-mode" value="' + escapeHtml(prevMode) + '" />' +
+          '<div class="segmented cq-segmented" role="group" aria-label="Modo de valor na fatura">' +
+            '<button type="button" class="seg-btn' + (prevMode !== 'installment' ? ' active' : '') + '" data-cq-amt-mode="total">Valor total</button>' +
+            '<button type="button" class="seg-btn' + (prevMode === 'installment' ? ' active' : '') + '" data-cq-amt-mode="installment">Valor da parcela</button>' +
+          '</div>' +
+        '</div>' +
+        '<div id="cq-preview" class="cq-preview" hidden></div>' +
+      '</form>';
+
+    const tmSel = $('cq-target-month');
+    populateBillingMonthOptions(tmSel, overview.monthKey, true, null);
+    if (tmSel) tmSel.value = overview.monthKey;
+
+    enhanceNumberInputs(box);
+    enhanceCustomSelects(box);
+    updateQuickCardPreview();
+  }
+
   function renderCardsView() {
     const missing = overview.missingInstallments || [];
     const missingBanner = $('missing-installments-banner');
@@ -1516,6 +1916,48 @@
     }
 
     const cards = overview.cards;
+    const cardsKpis = $('cards-kpis');
+    if (cardsKpis) {
+      cardsKpis.hidden = cards.length === 0;
+      if (cards.length > 0) {
+        let totalInvoices = 0;
+        let openCount = 0;
+        let totalLimit = 0;
+        let totalUsed = 0;
+        let totalAvailable = 0;
+        cards.forEach(function (cs) {
+          totalInvoices += Number(cs.invoiceTotal || 0);
+          if (!cs.isPaid && cs.invoiceTotal > 0) openCount++;
+          totalLimit += Number(cs.card.limit || 0);
+          totalUsed += Number(cs.usedLimit || 0);
+          totalAvailable += Number(cs.availableLimit || 0);
+        });
+        const globalUtilPct = totalLimit > 0 ? Math.min(100, (totalUsed / totalLimit) * 100) : 0;
+        const utilMeterCls = globalUtilPct >= 85 ? 'danger' : (globalUtilPct >= 65 ? 'warning' : 'indigo');
+
+        cardsKpis.innerHTML =
+          '<div class="kpi-card kpi-expense">' +
+            '<div class="kpi-header"><span>Faturas de ' + escapeHtml(formatMonthShort(overview.monthKey)) + '</span><span class="kpi-pill expense">' + ICONS.downRight + '</span></div>' +
+            '<div class="kpi-value-row"><div class="kpi-value">' + escapeHtml(formatCurrency(totalInvoices)) + '</div></div>' +
+            '<div class="kpi-sub">' + openCount + ' em aberto • ' + cards.length + ' cartão(ões)</div>' +
+          '</div>' +
+          '<div class="kpi-card kpi-income">' +
+            '<div class="kpi-header"><span>Limite Disponível</span><span class="kpi-pill income">' + ICONS.shield + '</span></div>' +
+            '<div class="kpi-value-row"><div class="kpi-value positive-text">' + escapeHtml(formatCurrency(totalAvailable)) + '</div></div>' +
+            '<div class="kpi-sub">De ' + escapeHtml(formatCurrency(totalLimit)) + ' de limite total</div>' +
+          '</div>' +
+          '<div class="kpi-card kpi-balance">' +
+            '<div class="kpi-header"><span>Uso Global do Limite</span><span class="kpi-pill balance">' + ICONS.scale + '</span></div>' +
+            '<div class="kpi-value-row"><div class="kpi-value">' + Math.round(globalUtilPct) + '%</div></div>' +
+            '<div class="kpi-sub">Comprometido: ' + escapeHtml(formatCurrency(totalUsed)) + '</div>' +
+            '<progress class="meter meter-thin ' + utilMeterCls + '" value="' + globalUtilPct.toFixed(1) + '" max="100"></progress>' +
+          '</div>';
+      } else {
+        cardsKpis.innerHTML = '';
+      }
+    }
+
+    const nfcSvg = '<svg class="cc-nfc-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8.5 14.5a4 4 0 0 0 0-5"/><path d="M11.5 17a7.5 7.5 0 0 0 0-10"/><path d="M14.5 19.5a11 11 0 0 0 0-15"/></svg>';
     const grid = $('cards-grid');
 
     if (cards.length === 0) {
@@ -1527,18 +1969,18 @@
         const pct = Math.min(100, cs.utilizationPct);
         const statusText = cs.isPaid ? 'Paga' : 'Em aberto';
         const themeClass = c.themeClass || 'card-purple';
+        const usageCls = pct >= 85 ? 'high' : (pct >= 65 ? 'mid' : '');
 
         return (
           '<div class="credit-card-tile ' + escapeHtml(themeClass) + (isSelected ? ' selected' : '') + '" data-select-card="' + escapeHtml(c.id) + '">' +
             '<div class="cc-top">' +
-              '<div>' +
-                '<div class="cc-brand-row"><span class="cc-chip" aria-hidden="true"></span><span class="cc-name">' + escapeHtml(c.name) + '</span></div>' +
-                '<div class="cc-dates">Fecha dia ' + c.closingDay + ' • Vence dia ' + c.dueDay + ' • ' + statusText + '</div>' +
-              '</div>' +
-              '<div class="cc-actions">' +
-                '<button type="button" class="cc-mini-btn" data-quick-card-tx="' + escapeHtml(c.id) + '" title="Lançar compra neste cartão">' + ICONS.plus + ' Lançar</button>' +
-                '<button type="button" class="cc-mini-btn" data-edit-card="' + escapeHtml(c.id) + '" title="Editar cartão">' + ICONS.edit + '</button>' +
-                '<button type="button" class="cc-mini-btn" data-del-card="' + escapeHtml(c.id) + '" title="Excluir cartão">' + ICONS.trash + '</button>' +
+              '<div class="cc-brand-row"><span class="cc-chip" aria-hidden="true"></span>' + nfcSvg + '<span class="cc-name">' + escapeHtml(c.name) + '</span></div>' +
+              '<div class="cc-top-right">' +
+                '<span class="cc-status-pill ' + (cs.isPaid ? 'paid' : 'open') + '">' + statusText + '</span>' +
+                '<div class="cc-actions">' +
+                  '<button type="button" class="cc-mini-btn cc-icon-btn" data-edit-card="' + escapeHtml(c.id) + '" title="Editar cartão" aria-label="Editar cartão">' + ICONS.edit + '</button>' +
+                  '<button type="button" class="cc-mini-btn cc-icon-btn" data-del-card="' + escapeHtml(c.id) + '" title="Excluir cartão" aria-label="Excluir cartão">' + ICONS.trash + '</button>' +
+                '</div>' +
               '</div>' +
             '</div>' +
             '<div class="cc-invoice-row">' +
@@ -1546,11 +1988,18 @@
                 '<div class="cc-invoice-label">Fatura de ' + escapeHtml(formatMonthShort(overview.monthKey)) + '</div>' +
                 '<div class="cc-invoice-val num">' + escapeHtml(formatCurrency(cs.invoiceTotal)) + '</div>' +
               '</div>' +
+              '<button type="button" class="cc-mini-btn cc-launch-btn" data-quick-card-tx="' + escapeHtml(c.id) + '" title="Lançar compra neste cartão">' + ICONS.plus + ' Lançar</button>' +
             '</div>' +
-            '<progress class="cc-meter" value="' + pct.toFixed(1) + '" max="100"></progress>' +
-            '<div class="cc-limit-meta num">' +
-              '<span>Usado: ' + escapeHtml(formatCurrency(cs.usedLimit)) + ' (' + Math.round(cs.utilizationPct) + '%)</span>' +
-              '<span>Disp.: ' + escapeHtml(formatCurrency(cs.availableLimit)) + '</span>' +
+            '<div class="cc-bottom">' +
+              '<div class="cc-cycle-row">' +
+                '<span class="cc-dates">Fecha dia ' + c.closingDay + ' • Vence dia ' + c.dueDay + '</span>' +
+                '<span class="cc-usage-pill ' + usageCls + '">' + Math.round(cs.utilizationPct) + '% usado</span>' +
+              '</div>' +
+              '<progress class="cc-meter ' + (pct >= 85 ? 'cc-meter-high' : '') + '" value="' + pct.toFixed(1) + '" max="100"></progress>' +
+              '<div class="cc-limit-meta num">' +
+                '<span>Usado: ' + escapeHtml(formatCurrency(cs.usedLimit)) + '</span>' +
+                '<span>Livre: ' + escapeHtml(formatCurrency(cs.availableLimit)) + '</span>' +
+              '</div>' +
             '</div>' +
           '</div>'
         );
@@ -1560,22 +2009,89 @@
     const sel = cards.find(function (cs) { return cs.card.id === selectedCardId; });
     const catMap = {};
     overview.categories.forEach(function (c) { catMap[c.id] = c; });
+    const selSwatch = $('selected-card-swatch');
+    const selStrip = $('selected-card-summary-strip');
+
+    if (sel) {
+      const validIds = new Set((sel.invoiceTransactions || []).map(function (tx) { return tx.id; }));
+      selectedInvoiceTxIds.forEach(function (id) {
+        if (!validIds.has(id)) selectedInvoiceTxIds.delete(id);
+      });
+    } else {
+      selectedInvoiceTxIds.clear();
+    }
+
+    renderCardQuickAddForm(sel);
 
     if (!sel) {
+      if (selSwatch) selSwatch.hidden = true;
+      if (selStrip) { selStrip.hidden = true; selStrip.innerHTML = ''; }
+      updateInvoiceBatchBar(null);
       $('selected-card-invoice-title').textContent = 'Fatura do Mês';
       $('selected-card-invoice-sub').textContent = 'Cadastre um cartão para visualizar os lançamentos';
       $('selected-card-invoice-actions').innerHTML = '';
       $('selected-card-invoice-body').innerHTML = '<div class="empty-state">Nenhum cartão selecionado.</div>';
     } else {
+      if (selSwatch) {
+        selSwatch.className = 'cc-mini-swatch ' + (sel.card.themeClass || 'card-purple');
+        selSwatch.hidden = false;
+      }
+      if (selStrip) {
+        selStrip.hidden = false;
+        selStrip.innerHTML =
+          '<div class="invoice-summary-pill"><span>Total da fatura</span><strong class="privacy-val num">' + escapeHtml(formatCurrency(sel.invoiceTotal)) + '</strong></div>' +
+          '<div class="invoice-summary-pill"><span>Lançamentos</span><strong>' + sel.invoiceTransactions.length + ' item(ns)</strong></div>' +
+          '<div class="invoice-summary-pill"><span>Vencimento</span><strong>Dia ' + sel.card.dueDay + ' • ' + (sel.isPaid ? 'Paga' : 'Em aberto') + '</strong></div>';
+      }
       $('selected-card-invoice-title').textContent = 'Fatura: ' + sel.card.name + ' (' + formatMonthShort(overview.monthKey) + ')';
       $('selected-card-invoice-sub').textContent =
-        'Total: ' + formatCurrency(sel.invoiceTotal) + ' • ' +
+        'Fecha dia ' + sel.card.closingDay + ' • ' +
         (sel.isPaid ? 'Fatura marcada como paga' : 'Fatura em aberto (vence dia ' + sel.card.dueDay + ')');
 
+      const clearBtnHtml = sel.invoiceTransactions.length > 0
+        ? '<button type="button" id="btn-clear-invoice" class="btn btn-secondary btn-sm">Limpar Fatura</button>'
+        : '';
+
       $('selected-card-invoice-actions').innerHTML =
-        '<button type="button" id="btn-toggle-invoice-paid" class="btn btn-sm ' + (sel.isPaid ? 'btn-secondary' : 'btn-emerald') + '">' +
-          (sel.isPaid ? 'Reabrir Fatura' : 'Marcar como Paga') +
-        '</button>';
+        '<div class="inline-actions">' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-quick-card-tx="' + escapeHtml(sel.card.id) + '">+ Lançar</button>' +
+          clearBtnHtml +
+          '<button type="button" id="btn-toggle-invoice-paid" class="btn btn-sm ' + (sel.isPaid ? 'btn-secondary' : 'btn-emerald') + '">' +
+            (sel.isPaid ? 'Reabrir Fatura' : 'Marcar como Paga') +
+          '</button>' +
+        '</div>';
+
+      const clearBtn = $('btn-clear-invoice');
+      if (clearBtn) {
+        clearBtn.addEventListener('click', function () {
+          const itemCount = sel.invoiceTransactions.length;
+          const mLabel = formatMonthShort(overview.monthKey);
+          openConfirmModal(
+            'Limpar fatura de ' + mLabel + ' (' + sel.card.name + ')',
+            'Remove apenas os ' + itemCount + ' lançamento(s) da fatura de ' + mLabel + ' deste cartão (' + formatCurrency(sel.invoiceTotal) + '). O cartão e as faturas dos outros meses continuam salvos.',
+            [
+              { label: 'Cancelar', className: 'btn btn-secondary' },
+              {
+                label: 'Limpar apenas ' + mLabel,
+                className: 'btn btn-danger',
+                onClick: async function () {
+                  try {
+                    const res = await api('/api/cards/' + encodeURIComponent(sel.card.id) + '/invoice-clear', {
+                      method: 'POST',
+                      body: JSON.stringify({ month: selectedMonth })
+                    });
+                    selectedInvoiceTxIds.clear();
+                    offerUndoDeletedTransactions(res.deleted, (res.removed || 0) + ' lançamento(s) removido(s) da fatura de ' + mLabel + '.');
+                    await refreshOverview();
+                  } catch (err) {
+                    showToast(err.message, 'error');
+                  }
+                }
+              }
+            ]
+          );
+        });
+      }
 
       const toggleBtn = $('btn-toggle-invoice-paid');
       if (toggleBtn) {
@@ -1593,11 +2109,17 @@
         });
       }
 
+      updateInvoiceBatchBar(sel);
+
       if (sel.invoiceTransactions.length === 0) {
-        $('selected-card-invoice-body').innerHTML = '<div class="empty-state">Nenhum lançamento nesta fatura.</div>';
+        $('selected-card-invoice-body').innerHTML = '<div class="empty-state">Nenhum lançamento nesta fatura. Use o formulário acima para lançar rápido.</div>';
       } else {
+        const allChecked = sel.invoiceTransactions.every(function (tx) { return selectedInvoiceTxIds.has(tx.id); });
         $('selected-card-invoice-body').innerHTML =
-          '<div class="table-wrap"><table class="compact-table"><thead><tr><th>Compra</th><th>Descrição</th><th>Categoria</th><th class="num">Valor</th></tr></thead><tbody>' +
+          '<div class="table-wrap"><table class="compact-table"><thead><tr>' +
+            '<th class="col-check"><input type="checkbox" id="inv-select-all" aria-label="Selecionar todos da fatura"' + (allChecked ? ' checked' : '') + ' /></th>' +
+            '<th>Compra</th><th>Descrição</th><th>Categoria</th><th class="num">Valor</th><th class="num">Ações</th>' +
+          '</tr></thead><tbody>' +
           sel.invoiceTransactions.map(function (tx) {
             const cat = catMap[tx.categoryId];
             const parcel = tx.installmentTotal > 1
@@ -1606,12 +2128,18 @@
             const projectedBadge = (tx.notes || '').toLowerCase().includes('projetada')
               ? ' <span class="badge badge-projected">Projetada</span>'
               : '';
+            const checked = selectedInvoiceTxIds.has(tx.id) ? ' checked' : '';
             return (
               '<tr>' +
+                '<td class="col-check"><input type="checkbox" data-inv-check="' + escapeHtml(tx.id) + '" aria-label="Selecionar lançamento"' + checked + ' /></td>' +
                 '<td class="num">' + escapeHtml(formatDateBR(tx.date)) + '</td>' +
                 '<td><strong>' + escapeHtml(tx.description) + '</strong>' + parcel + projectedBadge + '</td>' +
-                '<td>' + escapeHtml(cat ? cat.name : 'Outros') + '</td>' +
+                '<td>' + renderCatPillHtml(cat) + '</td>' +
                 '<td class="num"><strong>' + escapeHtml(formatCurrency(tx.amount)) + '</strong></td>' +
+                '<td class="num"><div class="row-actions">' +
+                  '<button type="button" class="icon-btn" data-edit-tx="' + escapeHtml(tx.id) + '" title="Editar lançamento">' + ICONS.edit + '</button>' +
+                  '<button type="button" class="icon-btn delete" data-del-tx="' + escapeHtml(tx.id) + '" title="Excluir lançamento">' + ICONS.trash + '</button>' +
+                '</div></td>' +
               '</tr>'
             );
           }).join('') +
@@ -1621,10 +2149,11 @@
 
     renderFutureInvoicesChart($('chart-future-invoices'), overview.futureProjection);
     $('future-invoices-table').innerHTML =
-      '<div class="table-wrap"><table class="compact-table"><thead><tr><th>Mês</th><th class="num">Itens</th><th class="num">Total Previsto</th></tr></thead><tbody>' +
+      '<div class="table-wrap future-table-wrap"><table class="compact-table"><thead><tr><th>Mês</th><th class="num">Itens</th><th class="num">Total Previsto</th></tr></thead><tbody>' +
       overview.futureProjection.map(function (p) {
+        const rowCls = (p.monthKey === overview.monthKey ? 'is-current-month' : '') + (p.total <= 0 ? ' is-zero-row' : '') + ' future-jump-row';
         return (
-          '<tr>' +
+          '<tr class="' + rowCls.trim() + '" data-jump-month="' + escapeHtml(p.monthKey) + '" title="Clique para abrir a fatura de ' + escapeHtml(p.label) + '">' +
             '<td><strong>' + escapeHtml(p.label) + '</strong></td>' +
             '<td class="num">' + p.itemCount + '</td>' +
             '<td class="num"><strong>' + escapeHtml(formatCurrency(p.total)) + '</strong></td>' +
@@ -1734,13 +2263,67 @@
     }).join('');
   }
 
+  function renderSelectedImportFiles() {
+    const bar = $('import-files-bar');
+    const txt = $('import-files-text');
+    if (!bar || !txt) return;
+    if (!pendingImportFiles || pendingImportFiles.length === 0) {
+      bar.hidden = true;
+      txt.textContent = '';
+      return;
+    }
+    const summary = pendingImportFiles.map(function (f) {
+      const kb = Math.max(1, Math.round((f.size || 0) / 1024));
+      return f.name + ' (' + kb + ' KB)';
+    }).join(', ');
+    txt.textContent = pendingImportFiles.length + ' arquivo(s) selecionado(s): ' + summary;
+    bar.hidden = false;
+  }
+
+  function syncImportModeUI() {
+    const modeSel = $('import-source-mode');
+    if (!modeSel) return;
+    const mode = modeSel.value || 'auto';
+    document.querySelectorAll('[data-import-mode]').forEach(function (btn) {
+      btn.classList.toggle('active', btn.getAttribute('data-import-mode') === mode);
+    });
+
+    const cardRow = $('import-card-row');
+    const showCardRow = mode === 'card' || Boolean(importPreviewData && importPreviewData.suggestedCreditCardMode);
+    if (cardRow) cardRow.hidden = !showCardRow;
+
+    const reminder = $('import-card-reminder');
+    if (reminder) {
+      const hasPreview = Boolean(importPreviewData && importPreviewData.items && importPreviewData.items.length > 0);
+      const cardId = $('import-target-card') ? $('import-target-card').value : '';
+      reminder.hidden = !(hasPreview && showCardRow && !cardId);
+    }
+  }
+
+  function updateImportConfirmButton() {
+    const btn = $('btn-import-confirm');
+    if (!btn || !importPreviewData || !importPreviewData.items) return;
+    const selectedCount = importPreviewData.items.filter(function (it) { return it.selected; }).length;
+    btn.textContent = selectedCount > 0
+      ? 'Importar ' + selectedCount + ' selecionado(s)'
+      : 'Importar selecionados';
+    btn.disabled = selectedCount === 0;
+  }
+
   function renderBanksView() {
-    // Cartões disponíveis para importação / Open Finance
-    const cardOpts = '<option value="">Nenhum / Débito direto</option>' +
+    // Preserva seleção atual de cartão se ainda existir
+    const prevTargetCard = $('import-target-card') ? $('import-target-card').value : '';
+    const cardOpts = '<option value="">Selecione um cartão ou deixe vazio para débito</option>' +
       overview.cards.map(function (cs) {
         return '<option value="' + escapeHtml(cs.card.id) + '">' + escapeHtml(cs.card.name) + '</option>';
       }).join('');
     $('import-target-card').innerHTML = cardOpts;
+    if (prevTargetCard && overview.cards.some(function (cs) { return cs.card.id === prevTargetCard; })) {
+      $('import-target-card').value = prevTargetCard;
+    } else if (overview.cards.length === 1 && ($('import-source-mode').value === 'card' || (importPreviewData && importPreviewData.suggestedCreditCardMode))) {
+      $('import-target-card').value = overview.cards[0].card.id;
+    }
+
     $('of-conn-card').innerHTML = '<option value="">Nenhum</option>' +
       overview.cards.map(function (cs) {
         return '<option value="' + escapeHtml(cs.card.id) + '">' + escapeHtml(cs.card.name) + '</option>';
@@ -1754,6 +2337,9 @@
     const catMap = {};
     overview.categories.forEach(function (c) { catMap[c.id] = c; });
     const rules = overview.categorizationRules || [];
+    if ($('rules-count-badge')) {
+      $('rules-count-badge').textContent = rules.length + (rules.length === 1 ? ' regra' : ' regras');
+    }
     const rulesBody = $('rules-table-body');
     if (rules.length === 0) {
       rulesBody.innerHTML = '<tr><td colspan="4" class="empty-state">Nenhuma regra cadastrada.</td></tr>';
@@ -1763,7 +2349,7 @@
         return (
           '<tr>' +
             '<td><strong>' + escapeHtml(r.Keyword || r.keyword) + '</strong></td>' +
-            '<td>' + escapeHtml(cat ? cat.name : 'Outros') + '</td>' +
+            '<td>' + renderCatPillHtml(cat) + '</td>' +
             '<td>' + ((r.nature || r.Nature) === 'fixa' ? '<span class="badge badge-fixa">Fixa</span>' : '<span class="badge badge-variavel">Var.</span>') + '</td>' +
             '<td class="num"><button type="button" class="icon-btn delete" data-del-rule="' + escapeHtml(r.id) + '" title="Excluir regra">' + ICONS.trash + '</button></td>' +
           '</tr>'
@@ -1812,6 +2398,8 @@
       }).join('');
     }
 
+    renderSelectedImportFiles();
+    syncImportModeUI();
     renderImportPreviewTable();
   }
 
@@ -1819,16 +2407,17 @@
     const panel = $('import-preview-panel');
     if (!importPreviewData) {
       panel.hidden = true;
+      syncImportModeUI();
       return;
     }
 
     panel.hidden = false;
     $('import-preview-summary').innerHTML =
-      '<span>Formato: <strong>' + escapeHtml(importPreviewData.detectedFormat) + '</strong></span>' +
-      '<span>Banco: <strong>' + escapeHtml(importPreviewData.detectedBank) + '</strong></span>' +
-      '<span>Total: <strong>' + importPreviewData.totalRows + '</strong></span>' +
-      '<span>Novos: <strong class="positive-text">' + importPreviewData.newCount + '</strong></span>' +
-      '<span>Duplicados: <strong class="negative-text">' + importPreviewData.duplicateCount + '</strong></span>';
+      '<span>Arquivo: <strong>' + escapeHtml(importPreviewData.detectedFormat) + '</strong></span>' +
+      '<span>Banco identificado: <strong>' + escapeHtml(importPreviewData.detectedBank) + '</strong></span>' +
+      '<span>Encontrados: <strong>' + importPreviewData.totalRows + '</strong></span>' +
+      '<span>Novos para importar: <strong class="positive-text">' + importPreviewData.newCount + '</strong></span>' +
+      '<span>Já existentes (ignorados): <strong class="negative-text">' + importPreviewData.duplicateCount + '</strong></span>';
 
     const expCats = overview.categories.filter(function (c) { return c.type === 'expense'; });
     const incCats = overview.categories.filter(function (c) { return c.type === 'income'; });
@@ -1841,7 +2430,7 @@
 
       let statusHtml;
       if (it.isDuplicate) {
-        statusHtml = '<span class="badge badge-open">Duplicado</span>';
+        statusHtml = '<span class="badge badge-open">Já importado</span>';
       } else if (it.isBillPayment) {
         statusHtml = '<span class="badge badge-variavel">Pgto Fatura (ignorado)</span>';
       } else if (it.matchedRule) {
@@ -1868,6 +2457,9 @@
         '</tr>'
       );
     }).join('');
+
+    updateImportConfirmButton();
+    syncImportModeUI();
   }
 
   function renderLoansView() {
@@ -1935,10 +2527,11 @@
           '</div>' +
           '<progress class="meter ' + (ls.completed ? '' : 'indigo') + '" value="' + ls.progressPct.toFixed(1) + '" max="100"></progress>' +
           '<div class="goal-footer">' +
-            '<span class="goal-eta">' + (ls.completed ? 'Quitado!' : ('Faltam ' + ls.remainingInstallments + 'x • Fim em ' + escapeHtml(ls.estimatedPayoffMonth))) + '</span>' +
+            '<span class="goal-eta">' + (ls.completed ? 'Quitado!' : ('Faltam ' + ls.remainingInstallments + 'x (' + Math.round(ls.progressPct) + '% pago) • Fim em ' + escapeHtml(ls.estimatedPayoffMonth))) + '</span>' +
             '<div class="inline-actions">' +
               '<button type="button" class="btn btn-sm btn-payroll-toggle' + (isPayroll ? ' active' : '') + '" data-toggle-payroll="' + escapeHtml(l.id) + '">' + (isPayroll ? 'Consignado na Folha ✓' : 'Vincular ao Salário') + '</button>' +
-              (ls.completed ? '' : '<button type="button" class="btn btn-emerald btn-sm" data-pay-loan="' + escapeHtml(l.id) + '">+ Pagar Parcela</button>') +
+              (l.paidInstallments > 0 ? '<button type="button" class="btn btn-secondary btn-sm" data-unpay-loan="' + escapeHtml(l.id) + '" title="Estornar última parcela paga">-1 Parcela</button>' : '') +
+              (ls.completed ? '' : '<button type="button" class="btn btn-emerald btn-sm" data-pay-loan="' + escapeHtml(l.id) + '">Registrar Parcela Paga</button>') +
             '</div>' +
           '</div>' +
         '</div>'
@@ -2039,25 +2632,126 @@
       '</div>';
   }
 
+  function populateLoanStartSelectors() {
+    const mSel = $('loan-start-month');
+    const ySel = $('loan-start-year');
+    if (!mSel || !ySel) return;
+
+    const monthNames = [
+      'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+      'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+    ];
+    if (mSel.options.length === 0) {
+      mSel.innerHTML = monthNames.map(function (name, idx) {
+        const val = String(idx + 1).padStart(2, '0');
+        return '<option value="' + val + '">' + escapeHtml(name) + '</option>';
+      }).join('');
+    }
+    if (ySel.options.length === 0) {
+      const nowYear = new Date().getFullYear();
+      const opts = [];
+      for (let y = nowYear - 3; y <= nowYear + 5; y++) {
+        opts.push('<option value="' + y + '">' + y + '</option>');
+      }
+      ySel.innerHTML = opts.join('');
+    }
+  }
+
+  function setLoanStartValue(monthKey) {
+    populateLoanStartSelectors();
+    const mk = /^\d{4}-\d{2}$/.test(monthKey || '') ? monthKey : selectedMonth;
+    const parts = mk.split('-');
+    if ($('loan-start-year')) $('loan-start-year').value = parts[0];
+    if ($('loan-start-month')) $('loan-start-month').value = parts[1];
+    if ($('loan-start')) $('loan-start').value = mk;
+  }
+
+  function syncLoanStartFromSelectors() {
+    const y = $('loan-start-year') ? $('loan-start-year').value : '';
+    const m = $('loan-start-month') ? $('loan-start-month').value : '';
+    if (y && m && $('loan-start')) {
+      $('loan-start').value = y + '-' + m;
+    }
+  }
+
+  function setLoanMode(isPayroll) {
+    const deduct = Boolean(isPayroll);
+    if ($('loan-deduct-salary')) $('loan-deduct-salary').checked = deduct;
+    document.querySelectorAll('[data-loan-mode]').forEach(function (btn) {
+      const match = btn.getAttribute('data-loan-mode') === (deduct ? 'payroll' : 'regular');
+      btn.classList.toggle('active', match);
+      btn.classList.toggle('gold', match && deduct);
+    });
+    const hint = $('loan-mode-hint');
+    if (hint) {
+      hint.textContent = deduct
+        ? 'Desconta automaticamente direto da sua receita/salário mensal (não soma em despesas extras).'
+        : 'Parcela comum paga fora do holerite; aparece como compromisso mensal e nos vencimentos.';
+    }
+    updateLoanLivePreview();
+  }
+
+  function updateLoanLivePreview() {
+    const box = $('loan-live-preview');
+    if (!box) return;
+    const inst = Number($('loan-installment') ? $('loan-installment').value : 0);
+    const total = Number($('loan-total') ? $('loan-total').value : 0);
+    const paid = Number($('loan-paid') ? $('loan-paid').value : 0);
+    const startMk = ($('loan-start') && $('loan-start').value) || selectedMonth;
+    const isPayroll = Boolean($('loan-deduct-salary') && $('loan-deduct-salary').checked);
+
+    if (!(inst > 0) || !(total >= 1)) {
+      box.hidden = true;
+      return;
+    }
+
+    if (paid > total) {
+      box.hidden = false;
+      box.innerHTML = '<span class="negative-text">Atenção: parcelas pagas (' + paid + ') está maior que o total (' + total + ').</span>';
+      return;
+    }
+
+    const remaining = Math.max(0, total - paid);
+    const remainingTotal = remaining * inst;
+    const endMonth = shiftMonthKey(startMk, Math.max(0, total - 1));
+
+    box.hidden = false;
+    box.innerHTML =
+      '<div class="loan-preview-grid">' +
+        '<div class="loan-preview-item"><span>Faltam pagar</span><strong class="num">' + remaining + ' de ' + total + 'x</strong></div>' +
+        '<div class="loan-preview-item"><span>Saldo restante</span><strong class="num">' + escapeHtml(formatCurrency(remainingTotal)) + '</strong></div>' +
+        '<div class="loan-preview-item"><span>Término previsto</span><strong>' + escapeHtml(formatMonthShort(endMonth)) + '</strong></div>' +
+      '</div>' +
+      '<div class="loan-preview-impact">' +
+        (isPayroll
+          ? 'Impacto mensal: <strong>-' + escapeHtml(formatCurrency(inst)) + '</strong> abatido direto da receita líquida.'
+          : 'Impacto mensal: compromisso de <strong>' + escapeHtml(formatCurrency(inst)) + '/mês</strong> até ' + escapeHtml(formatMonthShort(endMonth)) + '.') +
+      '</div>';
+  }
+
   function openLoanModal(loanId) {
     const ls = loanId ? (overview.loans.items || []).find(function (item) { return item.loan.id === loanId; }) : null;
+    const details = $('loan-optional-details');
     if (ls) {
       const l = ls.loan;
       $('modal-loan-title').textContent = 'Editar Empréstimo';
       $('loan-id').value = l.id;
       $('loan-name').value = l.name;
       $('loan-lender').value = l.lender || '';
-      $('loan-principal').value = l.principalAmount || 0;
+      $('loan-principal').value = l.principalAmount > 0 ? l.principalAmount : '';
       $('loan-installment').value = l.monthlyInstallment;
       $('loan-total').value = l.totalInstallments;
       $('loan-paid').value = l.paidInstallments;
       $('loan-rate').value = l.monthlyInterestRatePct || 0;
       $('loan-due').value = l.dueDay || 10;
-      $('loan-start').value = l.startMonth || selectedMonth;
-      $('loan-deduct-salary').checked = Boolean(l.deductFromSalary);
+      setLoanStartValue(l.startMonth || selectedMonth);
       $('loan-notes').value = l.notes || '';
+      setLoanMode(Boolean(l.deductFromSalary));
+      if (details) {
+        details.open = Boolean((l.principalAmount && l.principalAmount > 0) || (l.monthlyInterestRatePct && l.monthlyInterestRatePct > 0) || l.notes);
+      }
     } else {
-      $('modal-loan-title').textContent = 'Novo Empréstimo / Dívida';
+      $('modal-loan-title').textContent = 'Novo Empréstimo / Financiamento';
       $('loan-id').value = '';
       $('loan-name').value = '';
       $('loan-lender').value = '';
@@ -2067,10 +2761,12 @@
       $('loan-paid').value = '0';
       $('loan-rate').value = '0';
       $('loan-due').value = '10';
-      $('loan-start').value = selectedMonth;
-      $('loan-deduct-salary').checked = true;
+      setLoanStartValue(selectedMonth);
       $('loan-notes').value = '';
+      setLoanMode(true);
+      if (details) details.open = false;
     }
+    updateLoanLivePreview();
     openModal('modal-loan', '#loan-name');
   }
 
@@ -2164,7 +2860,215 @@
     });
   }
 
+  const AI_PROVIDER_DEFAULTS = {
+    offline: {
+      model: '',
+      baseUrl: '',
+      privacy: 'Modo 100% offline: seus dados nunca saem do seu computador. O agente usa regras locais para análise e simulações.'
+    },
+    gemini: {
+      model: 'gemini-3.5-flash-lite',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+      privacy: 'Quando você conversar com a IA, um resumo financeiro do mês selecionado será enviado à API do Google Gemini usando sua chave.'
+    },
+    openai: {
+      model: 'gpt-4o-mini',
+      baseUrl: 'https://api.openai.com/v1',
+      privacy: 'Quando você conversar com a IA, um resumo financeiro do mês selecionado será enviado à API da OpenAI usando sua chave.'
+    },
+    ollama: {
+      model: 'llama3.2',
+      baseUrl: 'http://127.0.0.1:11434',
+      privacy: 'Modo 100% local via Ollama: nenhuma informação sai do seu PC. Certifique-se de que o Ollama esteja rodando com o modelo baixado.'
+    }
+  };
+
+  function updateBotProviderBadge() {
+    const badge = $('bot-provider-badge');
+    const sub = $('bot-subtitle');
+    if (!badge) return;
+    if (aiAgentConfig && aiAgentConfig.isConfigured && aiAgentConfig.provider !== 'offline') {
+      badge.textContent = aiAgentConfig.providerLabel;
+      badge.classList.add('is-ai');
+      if (sub) {
+        sub.textContent = 'Agente IA (' + aiAgentConfig.model + ') com fallback offline automático • ações pedem confirmação';
+      }
+    } else {
+      badge.textContent = 'Offline';
+      badge.classList.remove('is-ai');
+      if (sub) {
+        sub.textContent = 'Motor local offline ativo • clique em "Configurar IA" para ativar Gemini, OpenAI ou Ollama';
+      }
+    }
+  }
+
+  async function loadAiAgentConfig() {
+    try {
+      aiAgentConfig = await api('/api/agent/config', { silent: true });
+      updateBotProviderBadge();
+    } catch (_) {
+      aiAgentConfig = null;
+      updateBotProviderBadge();
+    }
+  }
+
+  function syncAiConfigModalFields(preserveValues) {
+    const provider = $('ai-provider').value || 'offline';
+    const defs = AI_PROVIDER_DEFAULTS[provider] || AI_PROVIDER_DEFAULTS.offline;
+    const isOffline = provider === 'offline';
+    const needsKey = provider === 'gemini' || provider === 'openai';
+
+    $('ai-model-group').hidden = isOffline;
+    $('ai-baseurl-group').hidden = isOffline;
+    $('ai-apikey-group').hidden = !needsKey;
+    $('btn-ai-test-save').hidden = isOffline;
+
+    $('ai-model').placeholder = defs.model ? 'Ex: ' + defs.model : '';
+    $('ai-baseurl').placeholder = defs.baseUrl ? 'Ex: ' + defs.baseUrl : '';
+    $('ai-privacy-note').textContent = defs.privacy;
+
+    if (!preserveValues) {
+      $('ai-model').value = defs.model;
+      $('ai-baseurl').value = defs.baseUrl;
+      $('ai-apikey').value = '';
+    }
+
+    const keyHint = $('ai-apikey-status');
+    if (needsKey && aiAgentConfig && aiAgentConfig.provider === provider && aiAgentConfig.hasApiKey) {
+      keyHint.textContent = '(salva: ' + aiAgentConfig.apiKeyMasked + ' — deixe em branco para manter)';
+    } else {
+      keyHint.textContent = needsKey ? '(obrigatória)' : '';
+    }
+  }
+
+  async function openAiConfigModal() {
+    await loadAiAgentConfig();
+    const cfg = aiAgentConfig || { provider: 'offline', model: '', baseUrl: '', systemInstructions: '', isConfigured: false };
+    $('ai-provider').value = cfg.provider || 'offline';
+    $('ai-model').value = cfg.model || (AI_PROVIDER_DEFAULTS[cfg.provider] ? AI_PROVIDER_DEFAULTS[cfg.provider].model : '');
+    $('ai-baseurl').value = cfg.baseUrl || (AI_PROVIDER_DEFAULTS[cfg.provider] ? AI_PROVIDER_DEFAULTS[cfg.provider].baseUrl : '');
+    $('ai-apikey').value = '';
+    $('ai-instructions').value = cfg.systemInstructions || '';
+    $('btn-ai-clear').hidden = !cfg.isConfigured && (!cfg.provider || cfg.provider === 'offline');
+    syncAiConfigModalFields(true);
+    openModal('modal-ai-config', '#ai-provider');
+  }
+
+  function applyActionCardStatus(cardEl, status) {
+    cardEl.classList.remove('is-confirmed', 'is-rejected');
+    const statusBadge = cardEl.querySelector('.bot-action-status');
+    const btns = cardEl.querySelector('.bot-action-btns');
+    if (status === 'confirmed') {
+      cardEl.classList.add('is-confirmed');
+      if (statusBadge) {
+        statusBadge.textContent = 'Confirmado';
+        statusBadge.className = 'badge badge-fixa bot-action-status';
+      }
+      if (btns) btns.hidden = true;
+    } else if (status === 'rejected') {
+      cardEl.classList.add('is-rejected');
+      if (statusBadge) {
+        statusBadge.textContent = 'Cancelado';
+        statusBadge.className = 'badge badge-variavel bot-action-status';
+      }
+      if (btns) btns.hidden = true;
+    } else {
+      if (statusBadge) {
+        statusBadge.textContent = 'Aguardando OK';
+        statusBadge.className = 'badge bot-action-status';
+      }
+      if (btns) btns.hidden = false;
+    }
+  }
+
+  function buildActionCardElement(action) {
+    const card = document.createElement('div');
+    card.className = 'bot-action-card';
+    card.setAttribute('data-action-id', action.id);
+
+    const head = document.createElement('div');
+    head.className = 'bot-action-head';
+    const title = document.createElement('span');
+    title.className = 'bot-action-title';
+    title.textContent = action.title || 'Ação sugerida';
+    const statusBadge = document.createElement('span');
+    statusBadge.className = 'badge bot-action-status';
+    head.appendChild(title);
+    head.appendChild(statusBadge);
+    card.appendChild(head);
+
+    if (action.summary) {
+      const sum = document.createElement('p');
+      sum.className = 'bot-action-summary';
+      sum.textContent = action.summary;
+      card.appendChild(sum);
+    }
+
+    if (action.details && typeof action.details === 'object') {
+      const entries = Object.keys(action.details);
+      if (entries.length > 0) {
+        const dWrap = document.createElement('div');
+        dWrap.className = 'bot-action-details';
+        entries.forEach(function (k) {
+          const pill = document.createElement('span');
+          pill.className = 'bot-action-detail';
+          pill.textContent = k + ': ' + action.details[k];
+          dWrap.appendChild(pill);
+        });
+        card.appendChild(dWrap);
+      }
+    }
+
+    const btns = document.createElement('div');
+    btns.className = 'bot-action-btns';
+    const btnOk = document.createElement('button');
+    btnOk.type = 'button';
+    btnOk.className = 'btn btn-primary btn-sm';
+    btnOk.setAttribute('data-agent-action', 'confirm');
+    btnOk.setAttribute('data-action-id', action.id);
+    btnOk.textContent = 'Confirmar e salvar';
+    const btnNo = document.createElement('button');
+    btnNo.type = 'button';
+    btnNo.className = 'btn btn-secondary btn-sm';
+    btnNo.setAttribute('data-agent-action', 'reject');
+    btnNo.setAttribute('data-action-id', action.id);
+    btnNo.textContent = 'Cancelar';
+    btns.appendChild(btnOk);
+    btns.appendChild(btnNo);
+    card.appendChild(btns);
+
+    applyActionCardStatus(card, action.status || 'pending');
+    return card;
+  }
+
+  function showBotTyping() {
+    removeBotTyping();
+    const box = $('bot-messages');
+    const el = document.createElement('div');
+    el.id = 'bot-typing-indicator';
+    el.className = 'bot-msg bot bot-typing';
+    el.textContent = (aiAgentConfig && aiAgentConfig.isConfigured)
+      ? 'Velo Coach IA está analisando seus dados...'
+      : 'Analisando...';
+    box.appendChild(el);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function removeBotTyping() {
+    const existing = $('bot-typing-indicator');
+    if (existing) existing.remove();
+  }
+
+  function setBotBusy(busy) {
+    botBusy = busy;
+    const sendBtn = $('btn-bot-send');
+    const inp = $('bot-question');
+    if (sendBtn) sendBtn.disabled = busy;
+    if (inp) inp.disabled = busy;
+  }
+
   function renderBotReply(reply, replaceAll) {
+    removeBotTyping();
     const box = $('bot-messages');
     if (replaceAll) box.innerHTML = '';
 
@@ -2175,17 +3079,35 @@
     metaEl.className = 'bot-msg-meta';
     const avatarEl = document.createElement('span');
     avatarEl.className = 'bot-avatar-pill';
-    avatarEl.textContent = 'MB';
+    avatarEl.textContent = reply.mode === 'ai' ? 'IA' : 'VL';
     const nameEl = document.createElement('span');
-    nameEl.textContent = 'MapBuy Coach';
+    nameEl.textContent = 'Velo Coach';
     metaEl.appendChild(avatarEl);
     metaEl.appendChild(nameEl);
+
+    const modeTag = document.createElement('span');
+    modeTag.className = 'bot-mode-tag' + (reply.mode === 'ai' ? ' is-ai' : '');
+    if (reply.mode === 'ai') {
+      modeTag.textContent = reply.providerLabel || 'IA';
+    } else if (reply.mode === 'offline-fallback') {
+      modeTag.textContent = 'Fallback offline';
+    } else {
+      modeTag.textContent = 'Offline';
+    }
+    metaEl.appendChild(modeTag);
     msgEl.appendChild(metaEl);
 
     const bodyEl = document.createElement('div');
     bodyEl.className = 'bot-msg-body';
     bodyEl.textContent = reply.answer;
     msgEl.appendChild(bodyEl);
+
+    if (reply.fallbackReason) {
+      const fb = document.createElement('div');
+      fb.className = 'bot-fallback-note';
+      fb.textContent = reply.fallbackReason;
+      msgEl.appendChild(fb);
+    }
 
     if (reply.highlights && reply.highlights.length > 0) {
       const hWrap = document.createElement('div');
@@ -2197,6 +3119,15 @@
         hWrap.appendChild(badge);
       });
       msgEl.appendChild(hWrap);
+    }
+
+    if (reply.proposedActions && reply.proposedActions.length > 0) {
+      const aWrap = document.createElement('div');
+      aWrap.className = 'bot-actions-wrap';
+      reply.proposedActions.forEach(function (act) {
+        aWrap.appendChild(buildActionCardElement(act));
+      });
+      msgEl.appendChild(aWrap);
     }
 
     box.appendChild(msgEl);
@@ -2217,13 +3148,26 @@
     box.scrollTop = box.scrollHeight;
   }
 
-  async function loadBotCheckIn() {
+  async function loadBotCheckIn(useAi) {
     try {
-      const reply = await api('/api/bot/checkin?month=' + encodeURIComponent(selectedMonth));
+      if (!aiAgentConfig) {
+        await loadAiAgentConfig();
+      }
+      const wantAi = Boolean(useAi && aiAgentConfig && aiAgentConfig.isConfigured);
+      if (wantAi) {
+        setBotBusy(true);
+        showBotTyping();
+      }
+      const reply = await api('/api/bot/checkin?month=' + encodeURIComponent(selectedMonth) + (wantAi ? '&ai=true' : ''), {
+        silent: wantAi
+      });
       botHasLoadedCheckIn = true;
       renderBotReply(reply, true);
     } catch (err) {
+      removeBotTyping();
       showToast(err.message, 'error');
+    } finally {
+      setBotBusy(false);
     }
   }
 
@@ -2311,14 +3255,15 @@
     const q = (query || '').trim().toLowerCase();
     const baseActions = [
       { id: 'act-new-tx', label: 'Novo Lançamento', sub: 'Atalho: N', run: function () { openTransactionModal(null); } },
+      { id: 'act-guide', label: 'Abrir guia: Como usar o Velo', sub: 'Ajuda rápida', run: function () { openModal('modal-guide'); } },
       { id: 'nav-dashboard', label: 'Ir para Visão Geral', sub: 'Atalho: 1', run: function () { switchView('dashboard'); } },
       { id: 'nav-transactions', label: 'Ir para Lançamentos', sub: 'Atalho: 2', run: function () { switchView('transactions'); } },
-      { id: 'nav-budget', label: 'Ir para Orçamento 50/30/20', sub: 'Atalho: 3', run: function () { switchView('budget'); } },
-      { id: 'nav-cards', label: 'Ir para Cartões e Parcelas', sub: 'Atalho: 4', run: function () { switchView('cards'); } },
-      { id: 'nav-goals', label: 'Ir para Metas e Reserva', sub: 'Atalho: 5', run: function () { switchView('goals'); } },
-      { id: 'nav-banks', label: 'Ir para Bancos & Importação (OFX/CSV/Open Finance)', sub: 'Atalho: 6', run: function () { switchView('banks'); } },
+      { id: 'nav-banks', label: 'Ir para Importar Extrato (OFX/CSV)', sub: 'Atalho: 6', run: function () { switchView('banks'); } },
+      { id: 'nav-cards', label: 'Ir para Cartões', sub: 'Atalho: 4', run: function () { switchView('cards'); } },
       { id: 'nav-loans', label: 'Ir para Empréstimos', sub: 'Atalho: 7', run: function () { switchView('loans'); } },
-      { id: 'nav-advisor', label: 'Ir para Bot & Projeção Salarial (12m)', sub: 'Atalho: 8', run: function () { switchView('advisor'); } },
+      { id: 'nav-budget', label: 'Ir para Orçamento', sub: 'Atalho: 3', run: function () { switchView('budget'); } },
+      { id: 'nav-goals', label: 'Ir para Metas e Reserva', sub: 'Atalho: 5', run: function () { switchView('goals'); } },
+      { id: 'nav-advisor', label: 'Ir para Previsão & Assistente (12m)', sub: 'Atalho: 8', run: function () { switchView('advisor'); } },
       { id: 'act-loan', label: 'Novo Empréstimo / Dívida', sub: 'Empréstimos', run: function () { switchView('loans'); openLoanModal(null); } },
       { id: 'act-card', label: 'Novo Cartão de Crédito', sub: 'Cartões', run: function () { openCardModal(null); } },
       { id: 'act-goal', label: 'Nova Meta Financeira', sub: 'Metas', run: function () { openGoalModal(null); } },
@@ -2328,6 +3273,7 @@
       { id: 'act-print', label: 'Imprimir / Salvar Relatório em PDF', sub: 'Relatório A4', run: function () { window.print(); } },
       { id: 'act-csv', label: 'Exportar CSV do mês atual', sub: 'Relatório', run: function () { $('btn-export-csv').click(); } },
       { id: 'act-enc', label: 'Baixar Backup Criptografado (.enc)', sub: 'Segurança', run: function () { $('btn-export-enc').click(); } },
+      { id: 'act-undo', label: 'Desfazer última alteração do cofre', sub: 'Backup .bak', run: function () { $('btn-undo-backup').click(); } },
       { id: 'act-lock', label: 'Bloquear Cofre agora', sub: 'Segurança AES-256', run: function () { $('btn-lock-vault').click(); } }
     ];
 
@@ -2416,6 +3362,85 @@
     }
   }
 
+  const TX_PRESETS = {
+    expense: [
+      { label: 'Mercado', desc: 'Supermercado', catKeys: ['alimenta', 'mercado'], nature: 'variavel' },
+      { label: 'Restaurante', desc: 'Restaurante / Lanche', catKeys: ['restaurante', 'alimenta', 'lazer'], nature: 'variavel' },
+      { label: 'Transporte', desc: 'Uber / Combustível', catKeys: ['transport', 'mobilidade'], nature: 'variavel' },
+      { label: 'Aluguel / Casa', desc: 'Aluguel / Condomínio', catKeys: ['morad', 'casa', 'habita'], nature: 'fixa' },
+      { label: 'Contas de Casa', desc: 'Energia / Internet', catKeys: ['conta', 'util', 'morad'], nature: 'fixa' },
+      { label: 'Saúde', desc: 'Farmácia / Consulta', catKeys: ['saud', 'medic'], nature: 'variavel' },
+      { label: 'Lazer', desc: 'Lazer / Streaming', catKeys: ['lazer', 'entreten', 'assinat'], nature: 'variavel' }
+    ],
+    income: [
+      { label: 'Salário', desc: 'Salário mensal', catKeys: ['salar'], nature: 'fixa' },
+      { label: 'Freelance', desc: 'Serviço / Freelance', catKeys: ['freela', 'extra', 'renda'], nature: 'variavel' },
+      { label: 'Rendimento', desc: 'Rendimento / Dividendos', catKeys: ['rendim', 'invest'], nature: 'variavel' }
+    ]
+  };
+
+  const AUTO_CATEGORY_KEYWORDS = [
+    { match: ['uber', '99 ', 'combust', 'gasolina', 'etanol', 'posto', 'estacion', 'pedagio', 'onibus', 'metro'], catKeys: ['transport', 'mobilidade'] },
+    { match: ['mercado', 'supermercado', 'atacad', 'assai', 'carrefour', 'hortifruti', 'padaria'], catKeys: ['alimenta', 'mercado'] },
+    { match: ['ifood', 'restaurante', 'lanche', 'pizza', 'cafe', 'almoco', 'jantar', 'burguer'], catKeys: ['alimenta', 'restaurante', 'lazer'] },
+    { match: ['aluguel', 'condominio', 'iptu', 'energia', 'luz', 'agua', 'internet', 'vivo', 'claro', 'tim'], catKeys: ['morad', 'casa', 'conta'] },
+    { match: ['farmacia', 'drogaria', 'medico', 'consulta', 'dentista', 'exame', 'plano de saude'], catKeys: ['saud', 'medic'] },
+    { match: ['netflix', 'spotify', 'cinema', 'steam', 'disney', 'prime', 'assinatura', 'bar', 'viagem'], catKeys: ['lazer', 'assinat', 'entreten'] },
+    { match: ['salario', 'holerite', 'pagamento', 'pro-labore'], catKeys: ['salar'] },
+    { match: ['freelance', 'freela', 'servico', 'comissao'], catKeys: ['freela', 'extra'] },
+    { match: ['rendimento', 'dividendo', 'juros', 'cdb', 'tesouro'], catKeys: ['rendim', 'invest'] }
+  ];
+
+  function normalizeTextSimple(str) {
+    return String(str || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
+
+  function findCategoryForKeywords(catKeys, type) {
+    const list = (overview && overview.categories ? overview.categories : []).filter(function (c) { return c.type === type; });
+    for (let i = 0; i < catKeys.length; i++) {
+      const kw = normalizeTextSimple(catKeys[i]);
+      const found = list.find(function (c) { return normalizeTextSimple(c.name).includes(kw); });
+      if (found) return found;
+    }
+    return list[0] || null;
+  }
+
+  function renderTxQuickPresets() {
+    const wrap = $('tx-quick-presets');
+    if (!wrap) return;
+    const items = TX_PRESETS[txFormType] || [];
+    wrap.innerHTML = items.map(function (p, idx) {
+      return '<button type="button" class="tx-preset-chip" data-tx-preset="' + idx + '">' + escapeHtml(p.label) + '</button>';
+    }).join('');
+  }
+
+  function syncTxPayButtons() {
+    const payGroup = $('tx-payment-group');
+    const isExpense = txFormType === 'expense';
+    if (payGroup) payGroup.hidden = !isExpense;
+    const paySel = $('tx-payment');
+    if (!paySel) return;
+    if (!isExpense) paySel.value = 'pix';
+    const current = paySel.value || 'pix';
+    document.querySelectorAll('[data-tx-pay]').forEach(function (btn) {
+      btn.classList.toggle('active', btn.getAttribute('data-tx-pay') === current);
+    });
+  }
+
+  function syncTxFixedCheckbox() {
+    const chk = $('tx-is-fixed');
+    const natSel = $('tx-nature');
+    if (!chk || !natSel) return;
+    chk.checked = natSel.value === 'fixa';
+  }
+
+  function syncTxAmountModeButtons() {
+    const mode = $('tx-amount-mode') ? ($('tx-amount-mode').value || 'total') : 'total';
+    document.querySelectorAll('[data-tx-amt-mode]').forEach(function (btn) {
+      btn.classList.toggle('active', btn.getAttribute('data-tx-amt-mode') === mode);
+    });
+  }
+
   function updateTxCreditPreview() {
     const isExpense = txFormType === 'expense';
     const isCredit = isExpense && $('tx-payment').value === 'credito';
@@ -2425,8 +3450,17 @@
     if (creditOpt) creditOpt.disabled = !isExpense;
     if (!isExpense && $('tx-payment').value === 'credito') $('tx-payment').value = 'pix';
 
+    syncTxPayButtons();
+
     $('tx-credit-fields').hidden = !isCredit;
     $('tx-installments-wrap').hidden = isEditing;
+
+    const addCardBtn = $('btn-tx-add-card');
+    if (addCardBtn) addCardBtn.hidden = !(isCredit && overview.cards.length === 0);
+
+    const count = isEditing ? 1 : Number($('tx-installments').value || 1);
+    const modeWrap = $('tx-amount-mode-wrap');
+    if (modeWrap) modeWrap.hidden = !(isCredit && !isEditing && count > 1);
 
     const preview = $('tx-installment-preview');
     if (!isCredit) {
@@ -2438,16 +3472,19 @@
     const cs = overview.cards.find(function (item) { return item.card.id === cardId; });
     const dateVal = $('tx-date').value;
     const amountVal = Number($('tx-amount').value || 0);
-    const count = isEditing ? 1 : Number($('tx-installments').value || 1);
+    const amtMode = $('tx-amount-mode') ? ($('tx-amount-mode').value || 'total') : 'total';
+    const chosenBm = $('tx-billing-month') ? $('tx-billing-month').value : 'auto';
 
     if (!cs) {
       preview.hidden = false;
-      preview.innerHTML = 'Cadastre um cartão na aba <strong>Cartões e Parcelas</strong> para lançar no crédito.';
+      preview.innerHTML = 'Você ainda não cadastrou um cartão. Clique no botão acima para criar agora mesmo.';
       return;
     }
 
     let firstMonth = selectedMonth;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(dateVal)) {
+    if (chosenBm && chosenBm !== 'auto') {
+      firstMonth = chosenBm;
+    } else if (/^\d{4}-\d{2}-\d{2}$/.test(dateVal)) {
       const p = dateVal.split('-').map(Number);
       const baseM = dateVal.slice(0, 7);
       firstMonth = p[2] > cs.card.closingDay ? shiftMonthKey(baseM, 1) : baseM;
@@ -2455,24 +3492,31 @@
 
     preview.hidden = false;
     if (amountVal > 0 && count > 1) {
-      const totalCents = Math.round(amountVal * 100);
+      const totalAmt = amtMode === 'installment' ? amountVal * count : amountVal;
+      const totalCents = Math.round(totalAmt * 100);
       const baseCents = Math.floor(totalCents / count);
       const firstParcel = (baseCents + (totalCents - baseCents * count)) / 100;
+      const lastMonth = shiftMonthKey(firstMonth, count - 1);
       preview.innerHTML =
-        'Serão criadas <strong>' + count + ' parcelas</strong> a partir da fatura de <strong>' +
-        escapeHtml(formatMonthShort(firstMonth)) + '</strong> (1ª parcela: ' +
-        escapeHtml(formatCurrency(firstParcel)) + ').';
+        'Vai lançar <strong>' + count + 'x de ' + escapeHtml(formatCurrency(firstParcel)) + '</strong>' +
+        ' (Total: <strong>' + escapeHtml(formatCurrency(totalCents / 100)) + '</strong>) de <strong>' +
+        escapeHtml(formatMonthShort(firstMonth)) + '</strong> até <strong>' + escapeHtml(formatMonthShort(lastMonth)) + '</strong>.';
     } else {
       preview.innerHTML =
-        'Entrará na fatura de <strong>' + escapeHtml(formatMonthShort(firstMonth)) +
-        '</strong> (fechamento dia ' + cs.card.closingDay + ').';
+        'Vai entrar na fatura de <strong>' + escapeHtml(formatMonthShort(firstMonth)) +
+        '</strong> (cartão fecha dia ' + cs.card.closingDay + ').';
     }
   }
 
   function openTransactionModal(txId, preselectedCardId) {
     if (!overview) return;
     populateTxCardsAndInstallments();
-    const editing = txId ? overview.monthTransactions.find(function (t) { return t.id === txId; }) : null;
+    const editing = txId ? findTransactionAnywhere(txId) : null;
+    txCatManuallyChanged = Boolean(editing);
+    txLastPresetDesc = '';
+    if ($('tx-auto-cat-hint')) $('tx-auto-cat-hint').hidden = true;
+    if ($('tx-amount-mode')) $('tx-amount-mode').value = 'total';
+    syncTxAmountModeButtons();
 
     if (editing) {
       $('modal-tx-title').textContent = 'Editar Lançamento';
@@ -2488,7 +3532,12 @@
       $('tx-nature').value = editing.nature;
       $('tx-payment').value = editing.paymentMethod;
       if (editing.cardId) $('tx-card').value = editing.cardId;
+      populateBillingMonthOptions($('tx-billing-month'), selectedMonth, true, editing.billingMonth);
+      if ($('tx-billing-month')) $('tx-billing-month').value = editing.billingMonth || 'auto';
       $('tx-notes').value = editing.notes || '';
+      if ($('tx-optional-details')) {
+        $('tx-optional-details').open = editing.nature === 'fixa' || Boolean(editing.notes);
+      }
     } else {
       $('modal-tx-title').textContent = 'Novo Lançamento';
       $('tx-id').value = '';
@@ -2499,18 +3548,58 @@
       populateTxCategories();
       $('tx-description').value = '';
       $('tx-amount').value = '';
-      const y = Number(selectedMonth.slice(0, 4));
-      const m = Number(selectedMonth.slice(5, 7));
-      const maxD = new Date(y, m, 0).getDate();
-      const d = selectedMonth === getCurrentMonthKey() ? Math.min(new Date().getDate(), maxD) : 10;
-      $('tx-date').value = selectedMonth + '-' + String(d).padStart(2, '0');
+      $('tx-date').value = getDefaultDateForMonth(selectedMonth);
       $('tx-payment').value = preselectedCardId ? 'credito' : 'pix';
       $('tx-installments').value = '1';
+      populateBillingMonthOptions($('tx-billing-month'), selectedMonth, true, null);
+      if ($('tx-billing-month')) $('tx-billing-month').value = preselectedCardId ? selectedMonth : 'auto';
       $('tx-notes').value = '';
+      if ($('tx-optional-details')) $('tx-optional-details').open = false;
       if (preselectedCardId) $('tx-card').value = preselectedCardId;
       else if (overview.cards[0]) $('tx-card').value = overview.cards[0].card.id;
     }
 
+    renderTxQuickPresets();
+    syncTxFixedCheckbox();
+    updateTxCreditPreview();
+    openModal('modal-transaction', '#tx-description');
+  }
+
+  function openDuplicateTransactionModal(txId) {
+    if (!overview) return;
+    const src = findTransactionAnywhere(txId);
+    if (!src) return;
+    populateTxCardsAndInstallments();
+    txCatManuallyChanged = true;
+    txLastPresetDesc = '';
+    if ($('tx-auto-cat-hint')) $('tx-auto-cat-hint').hidden = true;
+    if ($('tx-amount-mode')) $('tx-amount-mode').value = 'total';
+    syncTxAmountModeButtons();
+
+    $('modal-tx-title').textContent = 'Duplicar Lançamento';
+    $('tx-id').value = '';
+    txFormType = src.type;
+    document.querySelectorAll('[data-tx-type]').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-tx-type') === txFormType);
+    });
+    populateTxCategories(src.categoryId);
+    $('tx-description').value = src.description;
+    $('tx-amount').value = src.amount;
+    $('tx-date').value = getDefaultDateForMonth(selectedMonth);
+
+    $('tx-nature').value = src.nature || 'variavel';
+    $('tx-payment').value = src.paymentMethod || 'pix';
+    if (src.cardId) $('tx-card').value = src.cardId;
+    populateBillingMonthOptions($('tx-billing-month'), selectedMonth, true, null);
+    if ($('tx-billing-month')) $('tx-billing-month').value = src.paymentMethod === 'credito' ? selectedMonth : 'auto';
+    $('tx-installments').value = '1';
+    $('tx-notes').value = src.notes || '';
+    if ($('tx-optional-details')) {
+      $('tx-optional-details').open = (src.nature === 'fixa') || Boolean(src.notes);
+    }
+
+    renderTxQuickPresets();
+    syncTxFixedCheckbox();
     updateTxCreditPreview();
     openModal('modal-transaction', '#tx-description');
   }
@@ -2602,13 +3691,18 @@
   }
 
   function handleDeleteTransaction(txId) {
-    const tx = overview.monthTransactions.find(function (t) { return t.id === txId; });
+    const tx = findTransactionAnywhere(txId);
     if (!tx) return;
 
     async function doDelete(scope) {
       try {
-        await api('/api/transactions/' + encodeURIComponent(txId) + '?scope=' + scope, { method: 'DELETE' });
-        showToast(scope === 'group' ? 'Todas as parcelas removidas.' : 'Lançamento excluído.');
+        const res = await api('/api/transactions/' + encodeURIComponent(txId) + '?scope=' + scope, { method: 'DELETE' });
+        selectedTxIds.delete(txId);
+        selectedInvoiceTxIds.delete(txId);
+        offerUndoDeletedTransactions(
+          res.deleted,
+          scope === 'group' ? 'Todas as parcelas removidas.' : 'Lançamento excluído.'
+        );
         await refreshOverview();
       } catch (err) {
         showToast(err.message, 'error');
@@ -2616,12 +3710,13 @@
     }
 
     if (tx.installmentGroupId && tx.installmentTotal > 1) {
+      const mLabel = formatMonthShort(tx.billingMonth || selectedMonth);
       openConfirmModal(
         'Excluir compra parcelada',
-        'Esta é a parcela ' + tx.installmentNumber + ' de ' + tx.installmentTotal + ' de "' + tx.description + '". Como deseja excluir?',
+        'Esta é a parcela ' + tx.installmentNumber + ' de ' + tx.installmentTotal + ' de "' + tx.description + '". Remover só esta parcela mantém as demais faturas intactas:',
         [
           { label: 'Cancelar', className: 'btn btn-secondary' },
-          { label: 'Apenas esta parcela', className: 'btn btn-secondary', onClick: function () { doDelete('single'); } },
+          { label: 'Só esta parcela (' + mLabel + ')', className: 'btn btn-secondary', onClick: function () { doDelete('single'); } },
           { label: 'Todas as ' + tx.installmentTotal + ' parcelas', className: 'btn btn-danger', onClick: function () { doDelete('group'); } }
         ]
       );
@@ -2790,6 +3885,7 @@
     async function changeSelectedMonth(nextMonth) {
       selectedMonth = nextMonth;
       selectedTxIds.clear();
+      selectedInvoiceTxIds.clear();
       hasStoredMonth = true;
       saveUiNavState();
       await refreshOverview();
@@ -2819,7 +3915,7 @@
       showToast(privacyMode ? 'Modo privacidade ativado (passe o mouse para espiar).' : 'Valores visíveis.');
     });
     $('btn-theme-toggle').addEventListener('click', async function () {
-      const nextTheme = overview && overview.theme === 'dark' ? 'light' : 'dark';
+      const nextTheme = overview && overview.theme === 'stellar-light' ? 'dark' : 'stellar-light';
       await api('/api/theme', { method: 'PUT', body: JSON.stringify({ theme: nextTheme }) });
       await refreshOverview();
     });
@@ -2837,11 +3933,13 @@
       }
       overviewCache.clear();
       selectedTxIds.clear();
+      selectedInvoiceTxIds.clear();
       setContentUpdating(false);
       csrfToken = null;
       overview = null;
       botHasLoadedCheckIn = false;
       botUserAsked = false;
+      aiAgentConfig = null;
       showLockedScreen('unlock', 'Cofre bloqueado com segurança.');
     });
 
@@ -2920,6 +4018,32 @@
       $('restore-password').value = '';
       openModal('modal-restore', '#restore-password');
     });
+    if ($('btn-undo-backup')) {
+      $('btn-undo-backup').addEventListener('click', function () {
+        openConfirmModal(
+          'Desfazer última alteração',
+          'Deseja restaurar o cofre para o estado imediatamente anterior (vault.enc.bak)?',
+          [
+            { label: 'Cancelar', className: 'btn btn-secondary' },
+            {
+              label: 'Desfazer alteração',
+              className: 'btn btn-primary',
+              onClick: async function () {
+                try {
+                  await api('/api/backup/rollback', { method: 'POST' });
+                  overviewCache.clear();
+                  selectedTxIds.clear();
+                  showToast('Alteração desfeita! Estado anterior restaurado.');
+                  await refreshOverview({ forceFetch: true });
+                } catch (err) {
+                  showToast(err.message, 'warning');
+                }
+              }
+            }
+          ]
+        );
+      });
+    }
 
     $('form-restore').addEventListener('submit', async function (ev) {
       ev.preventDefault();
@@ -2939,6 +4063,33 @@
       }
     });
 
+    // Guia Rápido ("Como usar")
+    if ($('btn-open-guide')) {
+      $('btn-open-guide').addEventListener('click', function () { openModal('modal-guide'); });
+    }
+    if ($('btn-guide-new-tx')) {
+      $('btn-guide-new-tx').addEventListener('click', function () {
+        closeModal('modal-guide');
+        openTransactionModal(null);
+      });
+    }
+    document.querySelectorAll('[data-guide-goto]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const target = btn.getAttribute('data-guide-goto');
+        closeModal('modal-guide');
+        if (target) switchView(target);
+      });
+    });
+
+    // Hero Dashboard CTA
+    if ($('dashboard-hero')) {
+      $('dashboard-hero').addEventListener('click', function (ev) {
+        if (ev.target.closest('[data-hero-new-tx]')) {
+          openTransactionModal(null);
+        }
+      });
+    }
+
     // Lançamentos
     $('btn-new-transaction').addEventListener('click', function () { openTransactionModal(null); });
     $('btn-tx-add').addEventListener('click', function () { openTransactionModal(null); });
@@ -2947,20 +4098,132 @@
     document.querySelectorAll('[data-tx-type]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         txFormType = btn.getAttribute('data-tx-type') === 'income' ? 'income' : 'expense';
+        txCatManuallyChanged = false;
+        txLastPresetDesc = '';
+        if ($('tx-auto-cat-hint')) $('tx-auto-cat-hint').hidden = true;
         document.querySelectorAll('[data-tx-type]').forEach(function (b) {
           b.classList.toggle('active', b.getAttribute('data-tx-type') === txFormType);
         });
         populateTxCategories();
+        renderTxQuickPresets();
+        syncTxFixedCheckbox();
         updateTxCreditPreview();
       });
     });
 
-    $('tx-category').addEventListener('change', function () {
-      const c = overview.categories.find(function (item) { return item.id === $('tx-category').value; });
-      if (c && !$('tx-id').value) $('tx-nature').value = c.defaultNature || 'variavel';
+    $('tx-quick-presets').addEventListener('click', function (ev) {
+      const btn = ev.target.closest('[data-tx-preset]');
+      if (!btn || !overview) return;
+      const idx = Number(btn.getAttribute('data-tx-preset'));
+      const preset = (TX_PRESETS[txFormType] || [])[idx];
+      if (!preset) return;
+
+      document.querySelectorAll('.tx-preset-chip').forEach(function (el) { el.classList.remove('active'); });
+      btn.classList.add('active');
+
+      const descEl = $('tx-description');
+      if (!descEl.value.trim() || descEl.value.trim() === txLastPresetDesc) {
+        descEl.value = preset.desc;
+        txLastPresetDesc = preset.desc;
+      }
+
+      const cat = findCategoryForKeywords(preset.catKeys, txFormType);
+      if (cat) {
+        $('tx-category').value = cat.id;
+        txCatManuallyChanged = false;
+        if ($('tx-auto-cat-hint')) {
+          $('tx-auto-cat-hint').textContent = 'Categoria selecionada: ' + cat.name;
+          $('tx-auto-cat-hint').hidden = false;
+        }
+      }
+      if (preset.nature && !$('tx-id').value) {
+        $('tx-nature').value = preset.nature;
+        syncTxFixedCheckbox();
+      }
+      if ($('tx-amount')) $('tx-amount').focus();
     });
 
-    ['tx-payment', 'tx-card', 'tx-date', 'tx-amount', 'tx-installments'].forEach(function (id) {
+    $('tx-description').addEventListener('input', function () {
+      if ($('tx-id').value || txCatManuallyChanged || !overview) return;
+      const norm = normalizeTextSimple($('tx-description').value);
+      if (norm.length < 3) {
+        if ($('tx-auto-cat-hint')) $('tx-auto-cat-hint').hidden = true;
+        return;
+      }
+      for (let i = 0; i < AUTO_CATEGORY_KEYWORDS.length; i++) {
+        const rule = AUTO_CATEGORY_KEYWORDS[i];
+        const hit = rule.match.some(function (m) { return norm.includes(m); });
+        if (hit) {
+          const cat = findCategoryForKeywords(rule.catKeys, txFormType);
+          if (cat) {
+            $('tx-category').value = cat.id;
+            $('tx-nature').value = cat.defaultNature || $('tx-nature').value;
+            syncTxFixedCheckbox();
+            if ($('tx-auto-cat-hint')) {
+              $('tx-auto-cat-hint').textContent = 'Categoria sugerida: ' + cat.name;
+              $('tx-auto-cat-hint').hidden = false;
+            }
+            return;
+          }
+        }
+      }
+    });
+
+    document.querySelectorAll('[data-tx-date-quick]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const d = new Date();
+        if (btn.getAttribute('data-tx-date-quick') === 'yesterday') {
+          d.setDate(d.getDate() - 1);
+        }
+        $('tx-date').value =
+          d.getFullYear() + '-' +
+          String(d.getMonth() + 1).padStart(2, '0') + '-' +
+          String(d.getDate()).padStart(2, '0');
+        updateTxCreditPreview();
+      });
+    });
+
+    document.querySelectorAll('[data-tx-pay]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const payVal = btn.getAttribute('data-tx-pay');
+        $('tx-payment').value = payVal;
+        syncTxPayButtons();
+        updateTxCreditPreview();
+      });
+    });
+
+    if ($('tx-is-fixed')) {
+      $('tx-is-fixed').addEventListener('change', function () {
+        $('tx-nature').value = $('tx-is-fixed').checked ? 'fixa' : 'variavel';
+      });
+    }
+
+    if ($('btn-tx-add-card')) {
+      $('btn-tx-add-card').addEventListener('click', function () {
+        openCardModal(null);
+      });
+    }
+
+    $('tx-category').addEventListener('change', function () {
+      txCatManuallyChanged = true;
+      if ($('tx-auto-cat-hint')) $('tx-auto-cat-hint').hidden = true;
+      const c = overview.categories.find(function (item) { return item.id === $('tx-category').value; });
+      if (c && !$('tx-id').value) {
+        $('tx-nature').value = c.defaultNature || 'variavel';
+        syncTxFixedCheckbox();
+      }
+    });
+
+    document.querySelectorAll('[data-tx-amt-mode]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if ($('tx-amount-mode')) $('tx-amount-mode').value = btn.getAttribute('data-tx-amt-mode') || 'total';
+        syncTxAmountModeButtons();
+        updateTxCreditPreview();
+      });
+    });
+
+    ['tx-payment', 'tx-card', 'tx-date', 'tx-amount', 'tx-installments', 'tx-billing-month'].forEach(function (id) {
+      if (!$(id)) return;
       $(id).addEventListener('input', updateTxCreditPreview);
       $(id).addEventListener('change', updateTxCreditPreview);
     });
@@ -2968,17 +4231,27 @@
     $('form-transaction').addEventListener('submit', async function (ev) {
       ev.preventDefault();
       const editId = $('tx-id').value;
+      const payment = $('tx-payment').value;
+      const isCredit = txFormType === 'expense' && payment === 'credito';
+      const installments = isCredit ? Number($('tx-installments').value || 1) : 1;
+      const rawAmount = Number($('tx-amount').value);
+      const amtMode = $('tx-amount-mode') ? ($('tx-amount-mode').value || 'total') : 'total';
+      const finalAmount = !editId && isCredit && installments > 1 && amtMode === 'installment'
+        ? Math.round(rawAmount * installments * 100) / 100
+        : rawAmount;
+      const chosenBm = $('tx-billing-month') ? $('tx-billing-month').value : 'auto';
       const payload = {
         type: txFormType,
         description: $('tx-description').value.trim(),
-        amount: Number($('tx-amount').value),
+        amount: finalAmount,
         date: $('tx-date').value,
         categoryId: $('tx-category').value,
         nature: $('tx-nature').value,
-        paymentMethod: $('tx-payment').value,
-        cardId: $('tx-payment').value === 'credito' ? ($('tx-card').value || null) : null,
-        installments: Number($('tx-installments').value || 1),
-        notes: $('tx-notes').value.trim()
+        paymentMethod: payment,
+        cardId: isCredit ? ($('tx-card').value || null) : null,
+        installments: installments,
+        notes: $('tx-notes').value.trim(),
+        billingMonth: isCredit && chosenBm && chosenBm !== 'auto' ? chosenBm : null
       };
 
       try {
@@ -2997,6 +4270,13 @@
     });
 
     // Chips, Filtros & Ordenação
+    if ($('btn-toggle-adv-filters')) {
+      $('btn-toggle-adv-filters').addEventListener('click', function () {
+        const panel = $('tx-adv-filters');
+        if (panel) panel.hidden = !panel.hidden;
+      });
+    }
+
     $('tx-quick-chips').addEventListener('click', function (ev) {
       const chip = ev.target.closest('[data-chip]');
       if (chip) applyQuickChip(chip.getAttribute('data-chip'));
@@ -3016,9 +4296,13 @@
     $('filter-category').addEventListener('change', function (ev) { filters.category = ev.target.value; renderTransactionsView(); });
     $('filter-nature').addEventListener('change', function (ev) { filters.nature = ev.target.value; renderTransactionsView(); });
     $('filter-payment').addEventListener('change', function (ev) { filters.payment = ev.target.value; renderTransactionsView(); });
+    if ($('filter-card')) {
+      $('filter-card').addEventListener('change', function (ev) { filters.cardId = ev.target.value; renderTransactionsView(); });
+    }
     $('btn-clear-filters').addEventListener('click', function () {
-      filters.search = ''; filters.category = 'all';
+      filters.search = ''; filters.category = 'all'; filters.cardId = 'all';
       $('filter-search').value = ''; $('filter-category').value = 'all';
+      if ($('filter-card')) $('filter-card').value = 'all';
       applyQuickChip('all');
     });
 
@@ -3037,6 +4321,8 @@
     });
 
     $('tx-table-body').addEventListener('click', function (ev) {
+      const dupBtn = ev.target.closest('[data-dup-tx]');
+      if (dupBtn) { openDuplicateTransactionModal(dupBtn.getAttribute('data-dup-tx')); return; }
       const editBtn = ev.target.closest('[data-edit-tx]');
       if (editBtn) { openTransactionModal(editBtn.getAttribute('data-edit-tx')); return; }
       const delBtn = ev.target.closest('[data-del-tx]');
@@ -3122,7 +4408,7 @@
                 body: JSON.stringify({ ids: ids })
               });
               selectedTxIds.clear();
-              showToast(res.removed + ' lançamento(s) excluído(s)!');
+              offerUndoDeletedTransactions(res.deleted, res.removed + ' lançamento(s) excluído(s)!');
               await refreshOverview();
             }
           }
@@ -3185,18 +4471,33 @@
       }
     });
 
-    $('budget-categories-body').addEventListener('click', async function (ev) {
+    $('budget-categories-body').addEventListener('click', function (ev) {
       const editBtn = ev.target.closest('[data-edit-cat]');
       if (editBtn) { openCategoryModal(editBtn.getAttribute('data-edit-cat')); return; }
       const delBtn = ev.target.closest('[data-del-cat]');
       if (delBtn) {
-        try {
-          await api('/api/categories/' + encodeURIComponent(delBtn.getAttribute('data-del-cat')), { method: 'DELETE' });
-          showToast('Categoria removida.');
-          await refreshOverview();
-        } catch (err) {
-          showToast(err.message, 'warning');
-        }
+        const cid = delBtn.getAttribute('data-del-cat');
+        const cat = overview.categories.find(function (c) { return c.id === cid; });
+        openConfirmModal(
+          'Excluir categoria',
+          'Deseja excluir a categoria "' + (cat ? cat.name : '') + '"?',
+          [
+            { label: 'Cancelar', className: 'btn btn-secondary' },
+            {
+              label: 'Excluir',
+              className: 'btn btn-danger',
+              onClick: async function () {
+                try {
+                  await api('/api/categories/' + encodeURIComponent(cid), { method: 'DELETE' });
+                  showToast('Categoria removida.');
+                  await refreshOverview();
+                } catch (err) {
+                  showToast(err.message, 'warning');
+                }
+              }
+            }
+          ]
+        );
       }
     });
 
@@ -3233,6 +4534,203 @@
     // Cartões
     $('btn-new-card').addEventListener('click', function () { openCardModal(null); });
 
+    if ($('selected-card-invoice-actions')) {
+      $('selected-card-invoice-actions').addEventListener('click', function (ev) {
+        const quickTxBtn = ev.target.closest('[data-quick-card-tx]');
+        if (quickTxBtn) {
+          openTransactionModal(null, quickTxBtn.getAttribute('data-quick-card-tx'));
+        }
+      });
+    }
+
+    if ($('selected-card-invoice-body')) {
+      $('selected-card-invoice-body').addEventListener('click', function (ev) {
+        const editBtn = ev.target.closest('[data-edit-tx]');
+        if (editBtn) {
+          openTransactionModal(editBtn.getAttribute('data-edit-tx'));
+          return;
+        }
+        const delBtn = ev.target.closest('[data-del-tx]');
+        if (delBtn) {
+          handleDeleteTransaction(delBtn.getAttribute('data-del-tx'));
+        }
+      });
+
+      $('selected-card-invoice-body').addEventListener('change', function (ev) {
+        const sel = (overview && overview.cards ? overview.cards : []).find(function (c) { return c.card.id === selectedCardId; });
+        if (!sel) return;
+        if (ev.target && ev.target.id === 'inv-select-all') {
+          const checkAll = ev.target.checked;
+          (sel.invoiceTransactions || []).forEach(function (tx) {
+            if (checkAll) selectedInvoiceTxIds.add(tx.id);
+            else selectedInvoiceTxIds.delete(tx.id);
+          });
+          document.querySelectorAll('[data-inv-check]').forEach(function (chk) {
+            chk.checked = checkAll;
+          });
+          updateInvoiceBatchBar(sel);
+          return;
+        }
+        const chk = ev.target.closest('[data-inv-check]');
+        if (chk) {
+          const id = chk.getAttribute('data-inv-check');
+          if (chk.checked) selectedInvoiceTxIds.add(id);
+          else selectedInvoiceTxIds.delete(id);
+          const selAll = $('inv-select-all');
+          if (selAll) {
+            selAll.checked = sel.invoiceTransactions.length > 0 && sel.invoiceTransactions.every(function (tx) {
+              return selectedInvoiceTxIds.has(tx.id);
+            });
+          }
+          updateInvoiceBatchBar(sel);
+        }
+      });
+    }
+
+    if ($('btn-inv-batch-clear')) {
+      $('btn-inv-batch-clear').addEventListener('click', function () {
+        selectedInvoiceTxIds.clear();
+        const sel = (overview && overview.cards ? overview.cards : []).find(function (c) { return c.card.id === selectedCardId; });
+        document.querySelectorAll('[data-inv-check], #inv-select-all').forEach(function (chk) { chk.checked = false; });
+        updateInvoiceBatchBar(sel || null);
+      });
+    }
+
+    if ($('btn-inv-batch-delete')) {
+      $('btn-inv-batch-delete').addEventListener('click', function () {
+        if (selectedInvoiceTxIds.size === 0) return;
+        const count = selectedInvoiceTxIds.size;
+        const ids = Array.from(selectedInvoiceTxIds);
+        const mLabel = formatMonthShort(selectedMonth);
+        openConfirmModal(
+          'Excluir ' + count + ' item(ns) da fatura',
+          'Remove apenas os ' + count + ' item(ns) marcados da fatura de ' + mLabel + ' (o cartão e outras faturas continuam intactos).',
+          [
+            { label: 'Cancelar', className: 'btn btn-secondary' },
+            {
+              label: 'Excluir marcados',
+              className: 'btn btn-danger',
+              onClick: async function () {
+                const res = await api('/api/transactions/batch-delete', {
+                  method: 'POST',
+                  body: JSON.stringify({ ids: ids })
+                });
+                selectedInvoiceTxIds.clear();
+                offerUndoDeletedTransactions(res.deleted, res.removed + ' item(ns) removido(s) da fatura!');
+                await refreshOverview();
+              }
+            }
+          ]
+        );
+      });
+    }
+
+    if ($('card-quick-add-box')) {
+      const cqBox = $('card-quick-add-box');
+      cqBox.addEventListener('click', function (ev) {
+        if (ev.target && ev.target.id === 'cq-full-invoice-btn') {
+          const sel = (overview && overview.cards ? overview.cards : []).find(function (c) { return c.card.id === selectedCardId; });
+          const mLabel = formatMonthShort(overview ? overview.monthKey : selectedMonth);
+          if ($('cq-desc') && sel) {
+            $('cq-desc').value = 'Fatura ' + sel.card.name + ' (' + mLabel + ')';
+          }
+          if ($('cq-installments')) $('cq-installments').value = '1';
+          if ($('cq-target-month') && overview) $('cq-target-month').value = overview.monthKey;
+          updateQuickCardPreview();
+          if ($('cq-amount')) $('cq-amount').focus();
+          return;
+        }
+        const modeBtn = ev.target.closest('[data-cq-amt-mode]');
+        if (modeBtn) {
+          const val = modeBtn.getAttribute('data-cq-amt-mode') || 'total';
+          if ($('cq-amount-mode')) $('cq-amount-mode').value = val;
+          cqBox.querySelectorAll('[data-cq-amt-mode]').forEach(function (b) {
+            b.classList.toggle('active', b.getAttribute('data-cq-amt-mode') === val);
+          });
+          updateQuickCardPreview();
+        }
+      });
+
+      cqBox.addEventListener('input', function (ev) {
+        if (ev.target && ev.target.id === 'cq-desc' && overview && $('cq-category')) {
+          const norm = normalizeTextSimple(ev.target.value);
+          if (norm.length >= 3) {
+            for (let i = 0; i < AUTO_CATEGORY_KEYWORDS.length; i++) {
+              const rule = AUTO_CATEGORY_KEYWORDS[i];
+              if (rule.match.some(function (m) { return norm.includes(m); })) {
+                const cat = findCategoryForKeywords(rule.catKeys, 'expense');
+                if (cat) {
+                  $('cq-category').value = cat.id;
+                  break;
+                }
+              }
+            }
+          }
+        }
+        updateQuickCardPreview();
+      });
+
+      cqBox.addEventListener('change', function () {
+        updateQuickCardPreview();
+      });
+
+      cqBox.addEventListener('submit', async function (ev) {
+        if (!ev.target || ev.target.id !== 'form-card-quick-tx') return;
+        ev.preventDefault();
+        const form = ev.target;
+        const cardId = form.getAttribute('data-card-id');
+        const desc = $('cq-desc') ? $('cq-desc').value.trim() : '';
+        const rawAmt = Number($('cq-amount') ? $('cq-amount').value : 0);
+        const count = Number($('cq-installments') ? $('cq-installments').value : 1);
+        const amtMode = $('cq-amount-mode') ? ($('cq-amount-mode').value || 'total') : 'total';
+        const finalAmt = count > 1 && amtMode === 'installment'
+          ? Math.round(rawAmt * count * 100) / 100
+          : rawAmt;
+        const targetBm = $('cq-target-month') ? $('cq-target-month').value : selectedMonth;
+        const catId = $('cq-category') ? $('cq-category').value : '';
+        const dateVal = $('cq-date') ? $('cq-date').value : getDefaultDateForMonth(selectedMonth);
+
+        try {
+          const res = await api('/api/transactions', {
+            method: 'POST',
+            body: JSON.stringify({
+              type: 'expense',
+              description: desc,
+              amount: finalAmt,
+              date: dateVal,
+              categoryId: catId,
+              nature: 'variavel',
+              paymentMethod: 'credito',
+              cardId: cardId,
+              installments: count,
+              notes: '',
+              billingMonth: targetBm && targetBm !== 'auto' ? targetBm : null
+            })
+          });
+          showToast(res.createdCount > 1 ? res.createdCount + ' parcelas adicionadas ao cartão!' : 'Gasto lançado na fatura!');
+          await refreshOverview();
+          if ($('cq-desc')) {
+            $('cq-desc').value = '';
+            $('cq-desc').focus();
+          }
+          if ($('cq-amount')) $('cq-amount').value = '';
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    }
+
+    if ($('future-invoices-table')) {
+      $('future-invoices-table').addEventListener('click', async function (ev) {
+        const row = ev.target.closest('tr[data-jump-month]');
+        if (!row) return;
+        const nextMonth = row.getAttribute('data-jump-month');
+        if (nextMonth && nextMonth !== selectedMonth) {
+          await changeSelectedMonth(nextMonth);
+        }
+      });
+    }
+
     $('cards-grid').addEventListener('click', function (ev) {
       const quickTxBtn = ev.target.closest('[data-quick-card-tx]');
       if (quickTxBtn) {
@@ -3249,21 +4747,41 @@
         ev.stopPropagation();
         const cid = delBtn.getAttribute('data-del-card');
         const cs = overview.cards.find(function (item) { return item.card.id === cid; });
-        openConfirmModal(
-          'Excluir cartão',
-          'Deseja excluir o cartão "' + (cs ? cs.card.name : '') + '"?',
-          [
-            { label: 'Cancelar', className: 'btn btn-secondary' },
-            {
-              label: 'Excluir cartão',
-              className: 'btn btn-danger',
-              onClick: async function () {
-                await api('/api/cards/' + encodeURIComponent(cid), { method: 'DELETE' });
-                showToast('Cartão excluído.');
-                await refreshOverview();
-              }
+        const cardName = cs ? cs.card.name : '';
+        const invCount = cs && cs.invoiceTransactions ? cs.invoiceTransactions.length : 0;
+        const mLabel = formatMonthShort(overview.monthKey);
+        const actions = [{ label: 'Cancelar', className: 'btn btn-secondary' }];
+
+        if (invCount > 0) {
+          actions.push({
+            label: 'Limpar só ' + mLabel + ' (' + invCount + ')',
+            className: 'btn btn-secondary',
+            onClick: async function () {
+              const res = await api('/api/cards/' + encodeURIComponent(cid) + '/invoice-clear', {
+                method: 'POST',
+                body: JSON.stringify({ month: selectedMonth })
+              });
+              selectedInvoiceTxIds.clear();
+              offerUndoDeletedTransactions(res.deleted, 'Fatura de ' + mLabel + ' limpa (cartão mantido).');
+              await refreshOverview();
             }
-          ]
+          });
+        }
+
+        actions.push({
+          label: 'Excluir cartão inteiro',
+          className: 'btn btn-danger',
+          onClick: async function () {
+            await api('/api/cards/' + encodeURIComponent(cid), { method: 'DELETE' });
+            showToast('Cartão "' + cardName + '" excluído.');
+            await refreshOverview();
+          }
+        });
+
+        openConfirmModal(
+          'Excluir cartão "' + cardName + '"?',
+          'Atenção: isso remove o cartão inteiro do cadastro e oculta todas as faturas dele. Se você queria apagar apenas os gastos da fatura deste mês sem perder o cartão, escolha "Limpar só ' + mLabel + '".',
+          actions
         );
         return;
       }
@@ -3271,6 +4789,7 @@
       const tile = ev.target.closest('[data-select-card]');
       if (tile) {
         selectedCardId = tile.getAttribute('data-select-card');
+        selectedInvoiceTxIds.clear();
         saveUiNavState();
         renderCardsView();
       }
@@ -3287,17 +4806,28 @@
         themeClass: $('card-theme').value
       };
       try {
+        let newlyCreatedCardId = null;
         if (id) {
           await api('/api/cards/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify(payload) });
           showToast('Cartão atualizado.');
         } else {
           const created = await api('/api/cards', { method: 'POST', body: JSON.stringify(payload) });
           selectedCardId = created.id;
+          newlyCreatedCardId = created.id;
           saveUiNavState();
           showToast('Cartão cadastrado!');
         }
         closeModal('modal-card');
         await refreshOverview();
+        if (newlyCreatedCardId && $('modal-transaction') && !$('modal-transaction').hidden) {
+          populateTxCardsAndInstallments();
+          $('tx-card').value = newlyCreatedCardId;
+          updateTxCreditPreview();
+        }
+        if (newlyCreatedCardId && $('import-target-card')) {
+          $('import-target-card').value = newlyCreatedCardId;
+          syncImportModeUI();
+        }
       } catch (err) {
         showToast(err.message, 'error');
       }
@@ -3322,10 +4852,27 @@
       const delBtn = ev.target.closest('[data-del-goal]');
       if (delBtn) {
         const gid = delBtn.getAttribute('data-del-goal');
-        api('/api/goals/' + encodeURIComponent(gid), { method: 'DELETE' }).then(function () {
-          showToast('Meta removida.');
-          return refreshOverview();
-        });
+        const gs = overview.goals.find(function (item) { return item.goal.id === gid; });
+        openConfirmModal(
+          'Excluir meta',
+          'Deseja excluir a meta "' + (gs ? gs.goal.name : '') + '"?',
+          [
+            { label: 'Cancelar', className: 'btn btn-secondary' },
+            {
+              label: 'Excluir',
+              className: 'btn btn-danger',
+              onClick: async function () {
+                try {
+                  await api('/api/goals/' + encodeURIComponent(gid), { method: 'DELETE' });
+                  showToast('Meta removida.');
+                  await refreshOverview();
+                } catch (err) {
+                  showToast(err.message, 'error');
+                }
+              }
+            }
+          ]
+        );
       }
     });
 
@@ -3378,10 +4925,14 @@
 
     // --- Bancos & Importação (OFX / CSV + Open Finance + Regras) ---
 
-    $('form-import-preview').addEventListener('submit', async function (ev) {
-      ev.preventDefault();
-      const files = $('import-file').files;
-      if (!files || files.length === 0) return;
+    async function runImportPreview() {
+      const files = (pendingImportFiles && pendingImportFiles.length > 0)
+        ? pendingImportFiles
+        : Array.from($('import-file').files || []);
+      if (files.length === 0) {
+        showToast('Escolha ou arraste ao menos um arquivo .ofx, .qfx ou .csv primeiro.', 'warning');
+        return;
+      }
 
       const form = new FormData();
       for (let i = 0; i < files.length; i++) {
@@ -3397,12 +4948,90 @@
         importPreviewData = res;
         if (res.suggestedCreditCardMode && $('import-source-mode').value === 'auto') {
           $('import-source-mode').value = 'card';
+          if (overview && overview.cards.length === 1 && $('import-target-card') && !$('import-target-card').value) {
+            $('import-target-card').value = overview.cards[0].card.id;
+          }
         }
         renderImportPreviewTable();
         showToast(res.newCount + ' novo(s) lançamento(s) identificado(s) em ' + res.detectedBank + '.');
       } catch (err) {
         showToast(err.message, 'error');
       }
+    }
+
+    function acceptImportFiles(fileList) {
+      const arr = Array.from(fileList || []).filter(Boolean);
+      if (arr.length === 0) return;
+      pendingImportFiles = arr;
+      renderSelectedImportFiles();
+      runImportPreview();
+    }
+
+    if ($('import-dropzone')) {
+      const dz = $('import-dropzone');
+      dz.addEventListener('click', function (ev) {
+        if (ev.target !== $('import-file')) $('import-file').click();
+      });
+      dz.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          $('import-file').click();
+        }
+      });
+      dz.addEventListener('dragenter', function (ev) {
+        ev.preventDefault();
+        dz.classList.add('is-dragover');
+      });
+      dz.addEventListener('dragover', function (ev) {
+        ev.preventDefault();
+        dz.classList.add('is-dragover');
+      });
+      dz.addEventListener('dragleave', function (ev) {
+        if (!dz.contains(ev.relatedTarget)) dz.classList.remove('is-dragover');
+      });
+      dz.addEventListener('drop', function (ev) {
+        ev.preventDefault();
+        dz.classList.remove('is-dragover');
+        if (ev.dataTransfer && ev.dataTransfer.files) {
+          acceptImportFiles(ev.dataTransfer.files);
+        }
+      });
+    }
+
+    $('import-file').addEventListener('change', function () {
+      if ($('import-file').files && $('import-file').files.length > 0) {
+        acceptImportFiles($('import-file').files);
+      }
+    });
+
+    if ($('btn-import-pick-again')) {
+      $('btn-import-pick-again').addEventListener('click', function () {
+        $('import-file').click();
+      });
+    }
+
+    document.querySelectorAll('[data-import-mode]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const mode = btn.getAttribute('data-import-mode') || 'auto';
+        $('import-source-mode').value = mode;
+        syncImportModeUI();
+        if (pendingImportFiles.length > 0) {
+          runImportPreview();
+        }
+      });
+    });
+
+    $('import-target-card').addEventListener('change', syncImportModeUI);
+
+    if ($('btn-import-new-card')) {
+      $('btn-import-new-card').addEventListener('click', function () {
+        openCardModal(null);
+      });
+    }
+
+    $('form-import-preview').addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      await runImportPreview();
     });
 
     $('import-preview-body').addEventListener('change', function (ev) {
@@ -3411,6 +5040,7 @@
       if (chk) {
         const idx = Number(chk.getAttribute('data-imp-idx'));
         if (importPreviewData.items[idx]) importPreviewData.items[idx].selected = chk.checked;
+        updateImportConfirmButton();
         return;
       }
       const catSel = ev.target.closest('[data-imp-cat]');
@@ -3465,8 +5095,10 @@
           body: JSON.stringify({ items: selectedItems })
         });
         importPreviewData = null;
+        pendingImportFiles = [];
         $('import-file').value = '';
-        showToast(res.importedCount + ' lançamento(s) importado(s)!' + (res.skippedCount > 0 ? ' (' + res.skippedCount + ' ignorado(s))' : ''));
+        renderSelectedImportFiles();
+        showToast(res.importedCount + ' lançamento(s) importado(s) com sucesso!' + (res.skippedCount > 0 ? ' (' + res.skippedCount + ' ignorado(s))' : ''));
         await refreshOverview();
       } catch (err) {
         showToast(err.message, 'error');
@@ -3496,16 +5128,32 @@
       }
     });
 
-    $('rules-table-body').addEventListener('click', async function (ev) {
+    $('rules-table-body').addEventListener('click', function (ev) {
       const delBtn = ev.target.closest('[data-del-rule]');
       if (!delBtn) return;
-      try {
-        await api('/api/rules/' + encodeURIComponent(delBtn.getAttribute('data-del-rule')), { method: 'DELETE' });
-        showToast('Regra removida.');
-        await refreshOverview();
-      } catch (err) {
-        showToast(err.message, 'error');
-      }
+      const rid = delBtn.getAttribute('data-del-rule');
+      const rule = (overview.categorizationRules || []).find(function (r) { return r.id === rid; });
+      const kw = rule ? (rule.keyword || rule.Keyword || '') : '';
+      openConfirmModal(
+        'Excluir regra',
+        'Remover a regra automática "' + kw + '"?',
+        [
+          { label: 'Cancelar', className: 'btn btn-secondary' },
+          {
+            label: 'Remover',
+            className: 'btn btn-danger',
+            onClick: async function () {
+              try {
+                await api('/api/rules/' + encodeURIComponent(rid), { method: 'DELETE' });
+                showToast('Regra removida.');
+                await refreshOverview();
+              } catch (err) {
+                showToast(err.message, 'error');
+              }
+            }
+          }
+        ]
+      );
     });
 
     $('form-of-credentials').addEventListener('submit', async function (ev) {
@@ -3527,15 +5175,28 @@
       }
     });
 
-    $('btn-of-remove-creds').addEventListener('click', async function () {
-      try {
-        await api('/api/open-finance/credentials', { method: 'DELETE' });
-        $('of-connect-box').hidden = true;
-        showToast('Credenciais Pluggy removidas.');
-        await refreshOverview();
-      } catch (err) {
-        showToast(err.message, 'error');
-      }
+    $('btn-of-remove-creds').addEventListener('click', function () {
+      openConfirmModal(
+        'Remover credenciais Pluggy',
+        'Deseja apagar suas chaves Open Finance armazenadas no cofre?',
+        [
+          { label: 'Cancelar', className: 'btn btn-secondary' },
+          {
+            label: 'Remover credenciais',
+            className: 'btn btn-danger',
+            onClick: async function () {
+              try {
+                await api('/api/open-finance/credentials', { method: 'DELETE' });
+                $('of-connect-box').hidden = true;
+                showToast('Credenciais Pluggy removidas.');
+                await refreshOverview();
+              } catch (err) {
+                showToast(err.message, 'error');
+              }
+            }
+          }
+        ]
+      );
     });
 
     $('btn-of-connect-link').addEventListener('click', async function () {
@@ -3588,18 +5249,53 @@
 
       const delBtn = ev.target.closest('[data-del-conn]');
       if (delBtn) {
-        try {
-          await api('/api/open-finance/connections/' + encodeURIComponent(delBtn.getAttribute('data-del-conn')), { method: 'DELETE' });
-          showToast('Conexão removida.');
-          await refreshOverview();
-        } catch (err) {
-          showToast(err.message, 'error');
-        }
+        const cid = delBtn.getAttribute('data-del-conn');
+        const conns = (overview.openFinance && overview.openFinance.connections) || [];
+        const conn = conns.find(function (c) { return c.id === cid; });
+        openConfirmModal(
+          'Remover conexão bancária',
+          'Deseja desvincular "' + (conn ? conn.institutionName : '') + '"?',
+          [
+            { label: 'Cancelar', className: 'btn btn-secondary' },
+            {
+              label: 'Remover',
+              className: 'btn btn-danger',
+              onClick: async function () {
+                try {
+                  await api('/api/open-finance/connections/' + encodeURIComponent(cid), { method: 'DELETE' });
+                  showToast('Conexão removida.');
+                  await refreshOverview();
+                } catch (err) {
+                  showToast(err.message, 'error');
+                }
+              }
+            }
+          ]
+        );
       }
     });
 
     // --- Empréstimos ---
     $('btn-new-loan').addEventListener('click', function () { openLoanModal(null); });
+    document.querySelectorAll('[data-loan-mode]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        setLoanMode(btn.getAttribute('data-loan-mode') === 'payroll');
+      });
+    });
+    ['loan-start-month', 'loan-start-year'].forEach(function (id) {
+      if ($(id)) {
+        $(id).addEventListener('change', function () {
+          syncLoanStartFromSelectors();
+          updateLoanLivePreview();
+        });
+      }
+    });
+    ['loan-installment', 'loan-total', 'loan-paid', 'loan-due'].forEach(function (id) {
+      if ($(id)) {
+        $(id).addEventListener('input', updateLoanLivePreview);
+        $(id).addEventListener('change', updateLoanLivePreview);
+      }
+    });
     if ($('loan-sim-extra')) {
       $('loan-sim-extra').addEventListener('input', renderLoanExtraSimulator);
       $('loan-sim-extra').addEventListener('change', renderLoanExtraSimulator);
@@ -3668,31 +5364,80 @@
         return;
       }
 
+      const unpayBtn = ev.target.closest('[data-unpay-loan]');
+      if (unpayBtn) {
+        const lid = unpayBtn.getAttribute('data-unpay-loan');
+        const ls = (overview.loans.items || []).find(function (item) { return item.loan.id === lid; });
+        if (!ls || ls.loan.paidInstallments <= 0) return;
+        openConfirmModal(
+          'Estornar parcela paga',
+          'Deseja voltar a contagem de parcelas pagas de "' + ls.loan.name + '" de ' + ls.loan.paidInstallments + ' para ' + (ls.loan.paidInstallments - 1) + '?',
+          [
+            { label: 'Cancelar', className: 'btn btn-secondary' },
+            {
+              label: 'Estornar parcela',
+              className: 'btn btn-primary',
+              onClick: async function () {
+                try {
+                  await api('/api/loans/' + encodeURIComponent(lid) + '/unpay', { method: 'POST' });
+                  showToast('Parcela estornada.');
+                  await refreshOverview();
+                } catch (err) {
+                  showToast(err.message, 'error');
+                }
+              }
+            }
+          ]
+        );
+        return;
+      }
+
       const editBtn = ev.target.closest('[data-edit-loan]');
       if (editBtn) { openLoanModal(editBtn.getAttribute('data-edit-loan')); return; }
 
       const delBtn = ev.target.closest('[data-del-loan]');
       if (delBtn) {
         const lid = delBtn.getAttribute('data-del-loan');
-        api('/api/loans/' + encodeURIComponent(lid), { method: 'DELETE' }).then(function () {
-          showToast('Empréstimo removido.');
-          return refreshOverview();
-        }).catch(function (err) {
-          showToast(err.message, 'error');
-        });
+        const ls = (overview.loans.items || []).find(function (item) { return item.loan.id === lid; });
+        openConfirmModal(
+          'Excluir empréstimo',
+          'Deseja excluir o contrato "' + (ls ? ls.loan.name : '') + '"?',
+          [
+            { label: 'Cancelar', className: 'btn btn-secondary' },
+            {
+              label: 'Excluir',
+              className: 'btn btn-danger',
+              onClick: async function () {
+                try {
+                  await api('/api/loans/' + encodeURIComponent(lid), { method: 'DELETE' });
+                  showToast('Empréstimo removido.');
+                  await refreshOverview();
+                } catch (err) {
+                  showToast(err.message, 'error');
+                }
+              }
+            }
+          ]
+        );
       }
     });
 
     $('form-loan').addEventListener('submit', async function (ev) {
       ev.preventDefault();
+      const totalInst = Number($('loan-total').value);
+      const paidInst = Number($('loan-paid').value || 0);
+      if (paidInst > totalInst) {
+        showToast('Parcelas já pagas não pode ser maior que o total de parcelas.', 'error');
+        return;
+      }
       const id = $('loan-id').value;
       const payload = {
         name: $('loan-name').value.trim(),
         lender: $('loan-lender').value.trim(),
         principalAmount: Number($('loan-principal').value || 0),
         monthlyInstallment: Number($('loan-installment').value),
-        totalInstallments: Number($('loan-total').value),
-        paidInstallments: Number($('loan-paid').value || 0),
+        totalInstallments: totalInst,
+        paidInstallments: paidInst,
         monthlyInterestRatePct: Number($('loan-rate').value || 0),
         dueDay: Number($('loan-due').value || 10),
         startMonth: $('loan-start').value || selectedMonth,
@@ -3734,24 +5479,124 @@
       }
     });
 
+    $('btn-bot-config').addEventListener('click', function () {
+      openAiConfigModal();
+    });
+
+    $('btn-bot-reset').addEventListener('click', async function () {
+      if (botBusy) return;
+      try {
+        await api('/api/agent/reset', { method: 'POST', silent: true });
+        botUserAsked = false;
+        await loadBotCheckIn(false);
+        showToast('Conversa reiniciada.');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
     $('btn-bot-checkin').addEventListener('click', function () {
+      if (botBusy) return;
       botUserAsked = false;
-      loadBotCheckIn();
+      loadBotCheckIn(true);
+    });
+
+    $('ai-provider').addEventListener('change', function () {
+      syncAiConfigModalFields(false);
+    });
+
+    $('form-ai-config').addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      const submitter = ev.submitter;
+      const testConn = Boolean(submitter && submitter.getAttribute('data-test') === 'true');
+      const provider = $('ai-provider').value || 'offline';
+      const btnSave = $('btn-ai-save');
+      const btnTest = $('btn-ai-test-save');
+      btnSave.disabled = true;
+      btnTest.disabled = true;
+      try {
+        const saved = await api('/api/agent/config', {
+          method: 'PUT',
+          body: JSON.stringify({
+            provider: provider,
+            apiKey: $('ai-apikey').value.trim(),
+            model: $('ai-model').value.trim(),
+            baseUrl: $('ai-baseurl').value.trim(),
+            systemInstructions: $('ai-instructions').value.trim(),
+            keepExistingApiKey: true,
+            testConnection: testConn && provider !== 'offline'
+          })
+        });
+        aiAgentConfig = saved;
+        updateBotProviderBadge();
+        closeModal('modal-ai-config');
+        showToast(saved.isConfigured
+          ? 'Velo Coach IA configurado com ' + saved.providerLabel + '!'
+          : 'Velo Coach definido para modo Offline.');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btnSave.disabled = false;
+        btnTest.disabled = false;
+      }
+    });
+
+    $('btn-ai-clear').addEventListener('click', async function () {
+      try {
+        aiAgentConfig = await api('/api/agent/config', { method: 'DELETE' });
+        updateBotProviderBadge();
+        closeModal('modal-ai-config');
+        showToast('Chave removida. Velo Coach voltou para o modo Offline.');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
+    $('bot-messages').addEventListener('click', async function (ev) {
+      const btn = ev.target.closest('[data-agent-action]');
+      if (!btn) return;
+      const decision = btn.getAttribute('data-agent-action');
+      const actionId = btn.getAttribute('data-action-id');
+      const cardEl = btn.closest('.bot-action-card');
+      if (!actionId || !cardEl) return;
+
+      const allBtns = cardEl.querySelectorAll('button');
+      allBtns.forEach(function (b) { b.disabled = true; });
+      try {
+        const endpoint = '/api/agent/actions/' + encodeURIComponent(actionId) + (decision === 'confirm' ? '/confirm' : '/reject');
+        const res = await api(endpoint, { method: 'POST' });
+        applyActionCardStatus(cardEl, res.status);
+        showToast(res.message, res.status === 'confirmed' ? 'success' : 'info');
+        if (res.vaultChanged) {
+          await refreshOverview();
+        }
+      } catch (err) {
+        allBtns.forEach(function (b) { b.disabled = false; });
+        showToast(err.message, 'error');
+      }
     });
 
     async function askBot(questionText) {
       const q = (questionText || '').trim();
-      if (!q) return;
+      if (!q || botBusy) return;
       botUserAsked = true;
       appendUserBotMessage(q);
+      setBotBusy(true);
+      showBotTyping();
       try {
         const reply = await api('/api/bot/ask', {
           method: 'POST',
+          silent: true,
           body: JSON.stringify({ question: q, month: selectedMonth })
         });
         renderBotReply(reply, false);
       } catch (err) {
+        removeBotTyping();
         showToast(err.message, 'error');
+      } finally {
+        setBotBusy(false);
+        const inp = $('bot-question');
+        if (inp) inp.focus();
       }
     }
 
@@ -4076,9 +5921,30 @@
   }
 
   document.addEventListener('DOMContentLoaded', function () {
+    populateLoanStartSelectors();
     enhanceNumberInputs(document);
     enhanceCustomSelects(document);
     bindEvents();
+
+    const bumpActivity = function () { lastActivityAt = Date.now(); };
+    ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(function (evName) {
+      document.addEventListener(evName, bumpActivity, { passive: true });
+    });
+
+    setInterval(function () {
+      if (overview && $('auth-screen').hidden && (Date.now() - lastActivityAt) >= 30 * 60 * 1000) {
+        api('/api/auth/lock', { method: 'POST', silent: true }).catch(function () {});
+        overviewCache.clear();
+        selectedTxIds.clear();
+        csrfToken = null;
+        overview = null;
+        botHasLoadedCheckIn = false;
+        botUserAsked = false;
+        aiAgentConfig = null;
+        showLockedScreen('unlock', 'Cofre bloqueado automaticamente após 30 minutos de inatividade.');
+      }
+    }, 30000);
+
     initAuth();
   });
 })();

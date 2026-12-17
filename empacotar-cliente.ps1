@@ -2,10 +2,10 @@ $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $projPath = Join-Path $root 'ControleGastos.Web\ControleGastos.Web.csproj'
-$distDir = Join-Path $root 'dist\MapBuy'
-$zipPath = Join-Path $root 'dist\MapBuy-Windows.zip'
+$distDir = Join-Path $root 'dist\Velo'
+$zipPath = Join-Path $root 'dist\Velo-Windows.zip'
 
-Write-Host '=== Empacotando MapBuy para Clientes (Windows x64 Self-Contained) ==='
+Write-Host '=== Empacotando Velo para Clientes (Windows x64 Self-Contained) ==='
 
 if (Test-Path $distDir) {
     Remove-Item -Path $distDir -Recurse -Force
@@ -25,7 +25,7 @@ dotnet publish $projPath `
     -o $distDir
 
 if ($LASTEXITCODE -ne 0) {
-    throw "Falha ao publicar MapBuy (dotnet publish exit code $LASTEXITCODE)."
+    throw "Falha ao publicar Velo (dotnet publish exit code $LASTEXITCODE)."
 }
 
 # Remove quaisquer arquivos de desenvolvimento/dados pessoais que nao devem ir ao cliente
@@ -43,13 +43,13 @@ New-Item -Path $distDataDir -ItemType Directory -Force | Out-Null
 
 $readmeText = @"
 ============================================================
-  MapBuy - Gestao Financeira Pessoal e Corporativa
+  Velo - Gestao Financeira Pessoal e Privada
 ============================================================
 
-1. COMO ABRIR O MAPBUY
+1. COMO ABRIR O VELO
    - Extraia todo o conteudo deste arquivo ZIP para uma pasta
-     no seu computador (ex: Documentos\MapBuy).
-   - De dois cliques em MapBuy.exe.
+     no seu computador (ex: Documentos\Velo).
+   - De dois cliques em Velo.exe.
    - Nao e necessario instalar .NET nem qualquer outro programa.
    - Aguarde alguns segundos: seu navegador abrira automaticamente.
 
@@ -62,14 +62,14 @@ $readmeText = @"
 3. PRIVACIDADE E BACKUPS
    - Todos os seus dados ficam salvos localmente e criptografados
      em AES-256-GCM dentro da pasta data\vault.enc.
-   - A cada alteracao, o MapBuy mantem automaticamente um backup
+   - A cada alteracao, o Velo mantem automaticamente um backup
      criptografado anterior em data\vault.enc.bak.
    - Voce tambem pode exportar backups (.enc), planilhas (CSV) e
      relatorios em PDF (Imprimir / PDF) pela barra lateral.
 
 4. COMO FECHAR
    - Quando terminar de usar, feche a aba do navegador e feche a
-     janela do terminal do MapBuy.
+     janela do terminal do Velo.
 ============================================================
 "@
 
@@ -88,7 +88,7 @@ if ($leakedFiles) {
 
 $zipInfo = Get-Item $zipPath
 $sizeMb = [Math]::Round($zipInfo.Length / 1MB, 2)
-Write-Host "Pacote MapBuy gerado com sucesso!"
+Write-Host "Pacote Velo gerado com sucesso!"
 Write-Host "Pasta pronta: $distDir"
 Write-Host "Arquivo ZIP : $zipPath ($sizeMb MB)"
-Write-Host "Arquivos em dist\MapBuy\data: $((Get-ChildItem -Path $distDataDir -Force).Count)"
+Write-Host "Arquivos em dist\Velo\data: $((Get-ChildItem -Path $distDataDir -Force).Count)"

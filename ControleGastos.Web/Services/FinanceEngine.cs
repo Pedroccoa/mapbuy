@@ -387,6 +387,7 @@ public static partial class FinanceEngine
         {
             state.Profile.TargetSavingsRatePct = 20;
         }
+        state.AiAgent ??= new AiAgentConfigModel();
 
         foreach (TransactionModel tx in state.Transactions)
         {
@@ -478,6 +479,11 @@ public static partial class FinanceEngine
             int count = Math.Clamp(input.Installments, 1, 24);
             List<decimal> parts = SplitInstallments(input.Amount, count);
             string firstMonth = GetFirstBillingMonth(parsedDate, card.ClosingDay);
+            if (!string.IsNullOrWhiteSpace(input.BillingMonth)
+                && TryParseMonthKey(input.BillingMonth.Trim(), out int bmYear, out int bmMonth))
+            {
+                firstMonth = $"{bmYear:D4}-{bmMonth:D2}";
+            }
             string? groupId = count > 1 ? GenerateId("grp") : null;
 
             var list = new List<TransactionModel>(count);
@@ -1449,9 +1455,10 @@ public static partial class FinanceEngine
             actionPlan.Add(new InsightDto("info", $"Consignado descontado no salário: -{FormatCurrency(m0Payroll)}/mês",
                 $"Seu salário bruto base ({FormatCurrency(grossSalary)}) é ajustado automaticamente para {FormatCurrency(effectiveIncome)} líquidos em {FormatMonthLabel(m0, true)} antes dos demais gastos."));
         }
-        if (effectiveIncome <= 0m && m0Payroll <= 0m)
+        if (effectiveIncome <= 0m)
         {
-            actionPlan.Add(new InsightDto("info", "Informe seu salário líquido mensal",
+            actionPlan.Add(new InsightDto("info",
+                m0Payroll > 0m ? "Informe seu salário para calcular a receita líquida" : "Informe seu salário líquido mensal",
                 "Preencha seu salário no Planejador ao lado para calcular quanto você deve guardar por mês e projetar os próximos 12 meses."));
         }
         else
@@ -1795,6 +1802,82 @@ public static partial class FinanceEngine
 
         var idSet = new HashSet<string>(input.Ids, StringComparer.Ordinal);
         return state.Transactions.RemoveAll(t => idSet.Contains(t.Id));
+    }
+
+    public static List<TransactionModel> ClearCardInvoiceMonth(VaultState state, string cardId, string? monthKey)
+    {
+        if (!state.Cards.Any(c => c.Id == cardId))
+        {
+            throw new KeyNotFoundException("Cartão não encontrado.");
+        }
+
+        string mKey = NormalizeMonthKey(monthKey);
+        List<TransactionModel> removed = state.Transactions
+            .Where(tx => tx.Type == "expense" && tx.PaymentMethod == "credito" && tx.CardId == cardId && tx.BillingMonth == mKey)
+            .ToList();
+
+        if (removed.Count > 0)
+        {
+            var idSet = new HashSet<string>(removed.Select(t => t.Id), StringComparer.Ordinal);
+            state.Transactions.RemoveAll(t => idSet.Contains(t.Id));
+        }
+
+        state.PaidInvoices.Remove($"{cardId}_{mKey}");
+        return removed;
+    }
+
+    public static int RestoreTransactions(VaultState state, List<TransactionModel>? transactions)
+    {
+        if (transactions is null || transactions.Count == 0)
+        {
+            throw new ArgumentException("Nenhum lançamento informado para restaurar.");
+        }
+        if (transactions.Count > 500)
+        {
+            throw new ArgumentException("Limite máximo de 500 lançamentos por restauração.");
+        }
+
+        var existingIds = new HashSet<string>(state.Transactions.Select(t => t.Id), StringComparer.Ordinal);
+        int restored = 0;
+
+        foreach (TransactionModel item in transactions)
+        {
+            if (string.IsNullOrWhiteSpace(item.Id) || existingIds.Contains(item.Id)) continue;
+            if (item.Type is not ("income" or "expense")) continue;
+            if (item.Amount <= 0 || item.Amount > 999_999_999m) continue;
+            if (string.IsNullOrWhiteSpace(item.Description) || item.Description.Length > 120) continue;
+
+            _ = ParseExactDate(item.Date);
+            if (!TryParseMonthKey(item.BillingMonth ?? "", out int bmY, out int bmM)) continue;
+
+            string safeNature = item.Nature == "fixa" ? "fixa" : "variavel";
+            string safePay = item.PaymentMethod is "pix" or "debito" or "dinheiro" or "credito"
+                ? item.PaymentMethod
+                : "pix";
+
+            state.Transactions.Add(new TransactionModel
+            {
+                Id = item.Id,
+                Type = item.Type,
+                Description = item.Description.Trim(),
+                Amount = RoundCents(item.Amount),
+                Date = item.Date,
+                BillingMonth = $"{bmY:D4}-{bmM:D2}",
+                CategoryId = item.CategoryId,
+                Nature = safeNature,
+                PaymentMethod = safePay,
+                CardId = safePay == "credito" ? item.CardId : null,
+                InstallmentGroupId = item.InstallmentGroupId,
+                InstallmentNumber = Math.Max(1, item.InstallmentNumber),
+                InstallmentTotal = Math.Max(1, item.InstallmentTotal),
+                Notes = (item.Notes ?? "").Trim().Length > 240 ? item.Notes!.Trim()[..240] : (item.Notes ?? "").Trim(),
+                ExternalId = item.ExternalId
+            });
+            existingIds.Add(item.Id);
+            restored++;
+        }
+
+        return restored;
     }
 
     public static int ApplyCategorizationRuleToExisting(VaultState state, CategorizationRuleModel rule)

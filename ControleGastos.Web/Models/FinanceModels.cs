@@ -15,6 +15,7 @@ public sealed class VaultState
     public OpenFinanceConfigModel OpenFinance { get; set; } = new();
     public List<LoanModel> Loans { get; set; } = new();
     public FinancialProfileModel Profile { get; set; } = new();
+    public AiAgentConfigModel AiAgent { get; set; } = new();
 }
 
 public sealed class BudgetRuleModel
@@ -134,6 +135,15 @@ public sealed class FinancialProfileModel
     public decimal MonthlyFixedOutsideCard { get; set; }
 }
 
+public sealed class AiAgentConfigModel
+{
+    public string Provider { get; set; } = "offline"; // "offline" | "gemini" | "openai" | "ollama"
+    public string ApiKey { get; set; } = "";
+    public string Model { get; set; } = "";
+    public string BaseUrl { get; set; } = "";
+    public string SystemInstructions { get; set; } = "";
+}
+
 // --- DTOs de Entrada (Requests) ---
 
 public sealed record PasswordRequest(string Password);
@@ -152,7 +162,8 @@ public sealed record TransactionInput(
     string PaymentMethod,
     string? CardId,
     int Installments = 1,
-    string? Notes = null
+    string? Notes = null,
+    string? BillingMonth = null
 );
 
 public sealed record BudgetRuleInput(int Essenciais, int EstiloVida, int MetasDividas);
@@ -172,6 +183,10 @@ public sealed record CategoryLimitInput(decimal MonthlyLimit);
 public sealed record CardInput(string Name, decimal Limit, int ClosingDay, int DueDay, string ThemeClass);
 
 public sealed record InvoicePaidInput(string Month, bool Paid);
+
+public sealed record ClearInvoiceInput(string Month);
+
+public sealed record RestoreTransactionsInput(List<TransactionModel> Transactions);
 
 public sealed record EmergencyFundConfigInput(int TargetMonths, decimal? CustomMonthlyEssential);
 
@@ -234,6 +249,16 @@ public sealed record ProjectInstallmentsRequest(string? GroupKey = null);
 public sealed record FinancialProfileInput(decimal MonthlySalary, int TargetSavingsRatePct, decimal MonthlyFixedOutsideCard);
 
 public sealed record BotQuestionInput(string Question, string? Month = null);
+
+public sealed record AiAgentConfigInput(
+    string Provider,
+    string? ApiKey = null,
+    string? Model = null,
+    string? BaseUrl = null,
+    string? SystemInstructions = null,
+    bool KeepExistingApiKey = true,
+    bool TestConnection = false
+);
 
 // --- DTOs de Saída (Responses) ---
 
@@ -450,11 +475,54 @@ public sealed record SavingsPlanDto(
     List<InsightDto> ActionPlan
 );
 
+public sealed record AiAgentStatusDto(
+    string Provider,
+    string ProviderLabel,
+    bool IsConfigured,
+    bool HasApiKey,
+    string ApiKeyMasked,
+    string Model,
+    string BaseUrl,
+    string SystemInstructions
+);
+
+public sealed record AgentPendingActionDto(
+    string Id,
+    string Type,
+    string Title,
+    string Summary,
+    Dictionary<string, string> Details,
+    string Status,
+    string CreatedAtIso
+);
+
+public sealed record AgentActionResultDto(
+    string Id,
+    string Status,
+    string Message,
+    bool VaultChanged
+);
+
+public sealed record AgentHistoryMessageDto(
+    string Role,
+    string Content,
+    string TimestampIso,
+    string? Mode = null,
+    string? ProviderLabel = null,
+    string? FallbackReason = null,
+    List<string>? Highlights = null,
+    List<AgentPendingActionDto>? ProposedActions = null
+);
+
 public sealed record BotReplyDto(
     string Answer,
     List<string> Highlights,
     List<string> SuggestedFollowUps,
-    string TimestampIso
+    string TimestampIso,
+    string Mode = "offline",
+    string? ProviderLabel = null,
+    string? FallbackReason = null,
+    List<AgentPendingActionDto>? ProposedActions = null
 );
 
 public sealed record OverviewResponseDto(

@@ -31,11 +31,13 @@ internal static class Program
         RunTest("Importador CSV: formato BR (; e vírgula), modo fatura de cartão e regra customizada", TestCsvImporterAndRules);
         RunTest("Projeção de Parcelas Faltantes: detecta 6/10..9/10, projeta e concilia com OFX futuro", TestMissingInstallmentsProjection);
         RunTest("Empréstimos e Projeção Salarial 12m: saldo restante, Avalanche e sobra mensal", TestLoansAndSavingsProjection);
+        RunTest("Cartão: fatura explícita (BillingMonth), limpeza isolada por mês e restauração (Undo)", TestExplicitBillingMonthClearInvoiceAndRestore);
 
         await RunAsyncTest("HTTP E2E Segurança: CSP, Auth 401, Vault criptografado em disco, CSRF 403, Lock e Rate Limit 429", TestHttpSecurityEndToEnd);
         await RunAsyncTest("Open Finance Pluggy Mock + Import HTTP E2E: segredo protegido, cursor v2, regras e deduplicação", TestPluggyOpenFinanceMockAndHttpE2E);
         await RunAsyncTest("Bot Financeiro Local + Empréstimos + Perfil + Projeção HTTP E2E", TestFinancialAdvisorBotAndHttpE2E);
         await RunAsyncTest("Backup .bak Criptografado + Edição/Exclusão em Lote + Regras Retroativas", TestBatchOperationsRetroactiveRulesAndRollingBackup);
+        await RunAsyncTest("Agente IA Financeiro (Gemini/Ollama/Fallback) + Confirmação de Ações HTTP E2E", TestFinancialAiAgentAndActionConfirmationE2E);
 
         Console.WriteLine();
         Console.WriteLine($"Resultado: {_passed} passou(aram), {_failed} falhou(aram).");
@@ -1055,6 +1057,331 @@ internal static class Program
             bdResp.EnsureSuccessStatusCode();
             JsonDocument bdDoc = JsonDocument.Parse(await bdResp.Content.ReadAsStringAsync());
             Assert(bdDoc.RootElement.GetProperty("removed").GetInt32() == 2, "Batch delete HTTP deve remover os 2 lançamentos.");
+
+            // POST /api/backup/rollback restaura os 2 lançamentos excluídos a partir do vault.enc.bak
+            using var rbReq = new HttpRequestMessage(HttpMethod.Post, "/api/backup/rollback");
+            rbReq.Headers.Add("X-CSRF-Token", csrf);
+            HttpResponseMessage rbResp = await client.SendAsync(rbReq);
+            rbResp.EnsureSuccessStatusCode();
+            OverviewResponseDto? ovAfterRollback = await client.GetFromJsonAsync<OverviewResponseDto>("/api/overview?month=2026-11", VaultCryptoService.JsonOptions);
+            Assert(ovAfterRollback is not null && ovAfterRollback.MonthTransactions.Count == 2,
+                "Rollback deve restaurar os 2 lançamentos antes da exclusão em lote.");
+
+            // Empréstimo: pay + unpay
+            using var loanReq = new HttpRequestMessage(HttpMethod.Post, "/api/loans")
+            {
+                Content = JsonContent.Create(new
+                {
+                    name = "Emprestimo Teste Unpay",
+                    lender = "Banco B",
+                    principalAmount = 1000m,
+                    monthlyInstallment = 100m,
+                    totalInstallments = 10,
+                    paidInstallments = 1,
+                    monthlyInterestRatePct = 1.0m,
+                    dueDay = 10,
+                    startMonth = "2026-11",
+                    deductFromSalary = true
+                })
+            };
+            loanReq.Headers.Add("X-CSRF-Token", csrf);
+            LoanModel? loan = await (await client.SendAsync(loanReq)).Content.ReadFromJsonAsync<LoanModel>(VaultCryptoService.JsonOptions);
+
+            using var payReq = new HttpRequestMessage(HttpMethod.Post, $"/api/loans/{loan!.Id}/pay")
+            {
+                Content = JsonContent.Create(new { createTransaction = false, month = "2026-11" })
+            };
+            payReq.Headers.Add("X-CSRF-Token", csrf);
+            (await client.SendAsync(payReq)).EnsureSuccessStatusCode();
+
+            using var unpayReq = new HttpRequestMessage(HttpMethod.Post, $"/api/loans/{loan.Id}/unpay");
+            unpayReq.Headers.Add("X-CSRF-Token", csrf);
+            (await client.SendAsync(unpayReq)).EnsureSuccessStatusCode();
+
+            OverviewResponseDto? ovUnpay = await client.GetFromJsonAsync<OverviewResponseDto>("/api/overview?month=2026-11", VaultCryptoService.JsonOptions);
+            Assert(ovUnpay is not null && ovUnpay.Loans.Items[0].Loan.PaidInstallments == 1,
+                "Unpay deve estornar a parcela paga de 2 de volta para 1.");
+
+            // ChangePassword sem _activePassword em memória (validado via VerifyPasswordWithKey)
+            using var wrongPwdReq = new HttpRequestMessage(HttpMethod.Post, "/api/auth/change-password")
+            {
+                Content = JsonContent.Create(new { currentPassword = "SenhaErrada99", newPassword = "NovaSenha@2027" })
+            };
+            wrongPwdReq.Headers.Add("X-CSRF-Token", csrf);
+            Assert((await client.SendAsync(wrongPwdReq)).StatusCode == HttpStatusCode.Unauthorized,
+                "Senha atual incorreta deve ser rejeitada (401) mesmo sem _activePassword em memória.");
+
+            using var okPwdReq = new HttpRequestMessage(HttpMethod.Post, "/api/auth/change-password")
+            {
+                Content = JsonContent.Create(new { currentPassword = "Lote@Seguro2026", newPassword = "NovaSenha@2027" })
+            };
+            okPwdReq.Headers.Add("X-CSRF-Token", csrf);
+            (await client.SendAsync(okPwdReq)).EnsureSuccessStatusCode();
+
+            var verifyNewRepo = new VaultRepository(tempDir);
+            await verifyNewRepo.UnlockAsync("NovaSenha@2027");
+            Assert(verifyNewRepo.IsUnlocked(), "Novo VaultRepository deve desbloquear com a nova senha após ChangePasswordAsync.");
+        }
+        finally
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    private static void TestExplicitBillingMonthClearInvoiceAndRestore()
+    {
+        VaultState state = FinanceEngine.CreateDefaultState();
+        var card1 = new CreditCardModel { Id = "c1", Name = "Nubank", Limit = 5000m, ClosingDay = 10, DueDay = 17, ThemeClass = "card-purple" };
+        var card2 = new CreditCardModel { Id = "c2", Name = "Inter", Limit = 3000m, ClosingDay = 10, DueDay = 17, ThemeClass = "card-orange" };
+        state.Cards.AddRange([card1, card2]);
+
+        // Compra em 28/11 após fechamento dia 10, mas forçada para 2026-11 explicitamente (2x -> 2026-11 e 2026-12)
+        List<TransactionModel> c1Records = FinanceEngine.BuildTransactionRecords(
+            new TransactionInput("expense", "Hotel", 600m, "2026-11-28", "cat_compras", "variavel", "credito", "c1", 2, null, "2026-11"),
+            state.Cards,
+            state.Categories);
+
+        Assert(c1Records.Count == 2 && c1Records[0].BillingMonth == "2026-11" && c1Records[1].BillingMonth == "2026-12",
+            "BillingMonth explícito deve fixar a 1ª parcela na fatura escolhida e avançar sequencialmente.");
+
+        List<TransactionModel> c2Records = FinanceEngine.BuildTransactionRecords(
+            new TransactionInput("expense", "Supermercado", 150m, "2026-11-05", "cat_mercado", "variavel", "credito", "c2", 1, null, "2026-11"),
+            state.Cards,
+            state.Categories);
+
+        state.Transactions.AddRange(c1Records);
+        state.Transactions.AddRange(c2Records);
+        state.PaidInvoices["c1_2026-11"] = true;
+
+        List<TransactionModel> removed = FinanceEngine.ClearCardInvoiceMonth(state, "c1", "2026-11");
+        Assert(removed.Count == 1 && removed[0].BillingMonth == "2026-11" && removed[0].CardId == "c1",
+            "ClearCardInvoiceMonth deve remover apenas os gastos daquela fatura daquele cartão.");
+        Assert(state.Cards.Count == 2, "Limpar fatura nunca deve remover nenhum cartão.");
+        Assert(!state.PaidInvoices.ContainsKey("c1_2026-11"), "Status paga da fatura limpa deve ser removido.");
+        Assert(state.Transactions.Any(t => t.CardId == "c1" && t.BillingMonth == "2026-12"),
+            "Parcelas futuras do mesmo cartão em outros meses devem permanecer intactas.");
+        Assert(state.Transactions.Any(t => t.CardId == "c2" && t.BillingMonth == "2026-11"),
+            "Fatura de outros cartões no mesmo mês deve permanecer intacta.");
+
+        int restored = FinanceEngine.RestoreTransactions(state, removed);
+        int restoredAgain = FinanceEngine.RestoreTransactions(state, removed);
+        Assert(restored == 1 && restoredAgain == 0,
+            "RestoreTransactions deve restaurar itens excluídos sem duplicar os já existentes.");
+        Assert(state.Transactions.Count == 3, "Todos os 3 lançamentos devem estar de volta ao cofre.");
+    }
+
+    private sealed class MockAiHttpHandler : HttpMessageHandler
+    {
+        public Func<HttpRequestMessage, string, HttpResponseMessage>? Responder { get; set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            string body = request.Content is not null ? await request.Content.ReadAsStringAsync(cancellationToken) : "";
+            return Responder?.Invoke(request, body) ?? new HttpResponseMessage(HttpStatusCode.InternalServerError);
+        }
+    }
+
+    private static async Task TestFinancialAiAgentAndActionConfirmationE2E()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "cg_ai_agent_test_" + Guid.NewGuid().ToString("N"));
+        int testPort = 5201;
+        var mockHandler = new MockAiHttpHandler();
+        var aiService = new FinancialAiAgentService(mockHandler);
+        WebApplication app = ControleGastos.Web.Program.BuildApp([], tempDir, testPort, null, aiService);
+        await app.StartAsync();
+
+        try
+        {
+            var handler = new HttpClientHandler { CookieContainer = new CookieContainer(), UseCookies = true };
+            using var client = new HttpClient(handler) { BaseAddress = new Uri($"http://127.0.0.1:{testPort}") };
+
+            HttpResponseMessage setupResp = await client.PostAsJsonAsync("/api/auth/setup", new { password = "Agent@Financeiro2026" });
+            setupResp.EnsureSuccessStatusCode();
+            AuthStatusResponse? auth = await setupResp.Content.ReadFromJsonAsync<AuthStatusResponse>(VaultCryptoService.JsonOptions);
+            string csrf = auth!.CsrfToken!;
+
+            // 1. Configurar Gemini com TestConnection=true (mockado)
+            const string secretKey = "AIzaSy-TEST-SECRET-KEY-9876";
+            mockHandler.Responder = (req, _) =>
+            {
+                Assert(req.RequestUri!.ToString().Contains("generateContent", StringComparison.Ordinal), "Deve chamar endpoint Gemini.");
+                string json = JsonSerializer.Serialize(new
+                {
+                    candidates = new[] { new { content = new { parts = new[] { new { text = "{\"ok\":true}" } } } } }
+                });
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+            };
+
+            using (var cfgReq = new HttpRequestMessage(HttpMethod.Put, "/api/agent/config"))
+            {
+                cfgReq.Headers.Add("X-CSRF-Token", csrf);
+                cfgReq.Content = JsonContent.Create(new
+                {
+                    provider = "gemini",
+                    apiKey = secretKey,
+                    model = "gemini-3.5-flash-lite",
+                    systemInstructions = "Focar em quitar o cartão.",
+                    testConnection = true
+                });
+                HttpResponseMessage cfgResp = await client.SendAsync(cfgReq);
+                Assert(cfgResp.IsSuccessStatusCode, "PUT /api/agent/config (Gemini) deve retornar 200.");
+                AiAgentStatusDto? status = await cfgResp.Content.ReadFromJsonAsync<AiAgentStatusDto>(VaultCryptoService.JsonOptions);
+                Assert(status!.IsConfigured && status.HasApiKey && status.Provider == "gemini", "Status deve indicar Gemini configurado.");
+                Assert(!status.ApiKeyMasked.Contains("TEST-SECRET", StringComparison.Ordinal) && status.ApiKeyMasked.EndsWith("9876", StringComparison.Ordinal),
+                    "API Key deve voltar mascarada.");
+            }
+
+            // Verificar que a chave não aparece em texto puro no vault.enc
+            string vaultRaw = await File.ReadAllTextAsync(Path.Combine(tempDir, "vault.enc"));
+            Assert(!vaultRaw.Contains(secretKey, StringComparison.Ordinal), "API Key nunca pode aparecer em texto puro no vault.enc.");
+
+            // 2. Pedir para lançar despesa -> deve propor ação pending sem salvar ainda
+            string agentJson = JsonSerializer.Serialize(new
+            {
+                answer = "Preparei o lançamento do almoço de R$ 45,00. Clique em confirmar para salvar.",
+                highlights = new[] { "Almoço: R$ 45,00" },
+                suggestedFollowUps = new[] { "Ver resumo do mês" },
+                actions = new[]
+                {
+                    new
+                    {
+                        type = "add_transaction",
+                        title = "Lançar almoço",
+                        summary = "Despesa de R$ 45,00 via Pix.",
+                        @params = new
+                        {
+                            type = "expense",
+                            description = "Almoço executivo",
+                            amount = 45.0m,
+                            date = "2026-12-17",
+                            categoryName = "Alimentação",
+                            nature = "variavel",
+                            paymentMethod = "pix"
+                        }
+                    }
+                }
+            });
+            mockHandler.Responder = (_, _) =>
+            {
+                string json = JsonSerializer.Serialize(new
+                {
+                    candidates = new[] { new { content = new { parts = new[] { new { text = agentJson } } } } }
+                });
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+            };
+
+            string actionId;
+            using (var askReq = new HttpRequestMessage(HttpMethod.Post, "/api/bot/ask"))
+            {
+                askReq.Headers.Add("X-CSRF-Token", csrf);
+                askReq.Content = JsonContent.Create(new { question = "Gastei 45 no almoço no pix", month = "2026-12" });
+                HttpResponseMessage askResp = await client.SendAsync(askReq);
+                Assert(askResp.IsSuccessStatusCode, "POST /api/bot/ask deve retornar 200.");
+                BotReplyDto? reply = await askResp.Content.ReadFromJsonAsync<BotReplyDto>(VaultCryptoService.JsonOptions);
+                Assert(reply!.Mode == "ai" && reply.ProviderLabel == "Gemini", "Resposta deve vir no modo IA (Gemini).");
+                Assert(reply.ProposedActions is { Count: 1 } && reply.ProposedActions[0].Status == "pending", "Deve propor 1 ação pendente.");
+                actionId = reply.ProposedActions![0].Id;
+            }
+
+            // Antes de confirmar, não existe lançamento
+            OverviewResponseDto? ovBefore = await client.GetFromJsonAsync<OverviewResponseDto>("/api/overview?month=2026-12", VaultCryptoService.JsonOptions);
+            Assert(!ovBefore!.MonthTransactions.Any(t => t.Description == "Almoço executivo"), "Não deve salvar antes da confirmação.");
+
+            // 3. Confirmar ação -> deve salvar e impedir reconfirmação
+            using (var confirmReq = new HttpRequestMessage(HttpMethod.Post, $"/api/agent/actions/{actionId}/confirm"))
+            {
+                confirmReq.Headers.Add("X-CSRF-Token", csrf);
+                HttpResponseMessage confResp = await client.SendAsync(confirmReq);
+                Assert(confResp.IsSuccessStatusCode, "POST confirm deve retornar 200.");
+                AgentActionResultDto? res = await confResp.Content.ReadFromJsonAsync<AgentActionResultDto>(VaultCryptoService.JsonOptions);
+                Assert(res!.VaultChanged && res.Status == "confirmed", "Ação deve alterar o cofre e ficar confirmada.");
+            }
+
+            OverviewResponseDto? ovAfter = await client.GetFromJsonAsync<OverviewResponseDto>("/api/overview?month=2026-12", VaultCryptoService.JsonOptions);
+            Assert(ovAfter!.MonthTransactions.Any(t => t.Description == "Almoço executivo" && t.Amount == 45.0m), "Lançamento confirmado deve estar no cofre.");
+
+            using (var confirmAgainReq = new HttpRequestMessage(HttpMethod.Post, $"/api/agent/actions/{actionId}/confirm"))
+            {
+                confirmAgainReq.Headers.Add("X-CSRF-Token", csrf);
+                HttpResponseMessage confAgain = await client.SendAsync(confirmAgainReq);
+                Assert(confAgain.StatusCode == HttpStatusCode.BadRequest, "Reconfirmar ação já processada deve retornar 400.");
+            }
+
+            // 4. Trocar para Ollama local (sem chave) e rejeitar criação de meta
+            using (var ollamaCfg = new HttpRequestMessage(HttpMethod.Put, "/api/agent/config"))
+            {
+                ollamaCfg.Headers.Add("X-CSRF-Token", csrf);
+                ollamaCfg.Content = JsonContent.Create(new { provider = "ollama", model = "llama3.2", baseUrl = "http://127.0.0.1:11434" });
+                Assert((await client.SendAsync(ollamaCfg)).IsSuccessStatusCode, "Configurar Ollama deve retornar 200.");
+            }
+
+            string goalAgentJson = JsonSerializer.Serialize(new
+            {
+                answer = "Posso criar a meta Viagem de R$ 5.000.",
+                actions = new[]
+                {
+                    new
+                    {
+                        type = "create_goal",
+                        title = "Criar meta Viagem",
+                        summary = "Alvo de R$ 5.000,00.",
+                        @params = new { name = "Viagem", targetAmount = 5000m }
+                    }
+                }
+            });
+            mockHandler.Responder = (req, _) =>
+            {
+                Assert(req.RequestUri!.ToString().EndsWith("/api/chat", StringComparison.Ordinal), "Deve chamar /api/chat do Ollama.");
+                string json = JsonSerializer.Serialize(new { message = new { role = "assistant", content = goalAgentJson } });
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+            };
+
+            string goalActionId;
+            using (var askGoal = new HttpRequestMessage(HttpMethod.Post, "/api/bot/ask"))
+            {
+                askGoal.Headers.Add("X-CSRF-Token", csrf);
+                askGoal.Content = JsonContent.Create(new { question = "Crie uma meta viagem de 5000", month = "2026-12" });
+                BotReplyDto? reply = await (await client.SendAsync(askGoal)).Content.ReadFromJsonAsync<BotReplyDto>(VaultCryptoService.JsonOptions);
+                Assert(reply!.Mode == "ai" && reply.ProviderLabel == "Ollama (Local)", "Deve responder via Ollama.");
+                goalActionId = reply.ProposedActions![0].Id;
+            }
+
+            using (var rejReq = new HttpRequestMessage(HttpMethod.Post, $"/api/agent/actions/{goalActionId}/reject"))
+            {
+                rejReq.Headers.Add("X-CSRF-Token", csrf);
+                AgentActionResultDto? rejRes = await (await client.SendAsync(rejReq)).Content.ReadFromJsonAsync<AgentActionResultDto>(VaultCryptoService.JsonOptions);
+                Assert(rejRes!.Status == "rejected" && !rejRes.VaultChanged, "Rejeitar não deve alterar o cofre.");
+            }
+
+            OverviewResponseDto? ovGoal = await client.GetFromJsonAsync<OverviewResponseDto>("/api/overview?month=2026-12", VaultCryptoService.JsonOptions);
+            Assert(!ovGoal!.Goals.Any(g => g.Goal.Name == "Viagem"), "Meta rejeitada não deve existir.");
+
+            // 5. Falha do provedor -> fallback offline automático
+            mockHandler.Responder = (_, _) => new HttpResponseMessage(HttpStatusCode.InternalServerError)
+            {
+                Content = new StringContent("{\"error\":\"ollama indisponivel\"}", Encoding.UTF8, "application/json")
+            };
+            using (var askFail = new HttpRequestMessage(HttpMethod.Post, "/api/bot/ask"))
+            {
+                askFail.Headers.Add("X-CSRF-Token", csrf);
+                askFail.Content = JsonContent.Create(new { question = "Quanto preciso guardar?", month = "2026-12" });
+                BotReplyDto? reply = await (await client.SendAsync(askFail)).Content.ReadFromJsonAsync<BotReplyDto>(VaultCryptoService.JsonOptions);
+                Assert(reply!.Mode == "offline-fallback" && !string.IsNullOrWhiteSpace(reply.FallbackReason),
+                    "Em erro do provedor, deve retornar offline-fallback com motivo.");
+            }
+
+            // 6. Bloquear cofre limpa histórico em memória
+            using (var lockReq = new HttpRequestMessage(HttpMethod.Post, "/api/auth/lock"))
+            {
+                lockReq.Headers.Add("X-CSRF-Token", csrf);
+                Assert((await client.SendAsync(lockReq)).IsSuccessStatusCode, "Lock deve retornar 200.");
+            }
+            Assert(aiService.GetHistory().Count == 0, "Lock deve limpar o histórico do agente em memória.");
         }
         finally
         {

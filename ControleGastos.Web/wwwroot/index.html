@@ -3,11 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MapBuy — Gestão Financeira Pessoal &amp; Corporativa</title>
-  <link rel="stylesheet" href="css/styles.css?v=20261127l" />
-  <script src="js/app.js?v=20261127l" defer></script>
+  <title>Velo — Gestão Financeira Privada</title>
+  <link rel="stylesheet" href="css/styles.css?v=20261203m" />
+  <script src="js/app.js?v=20261203m" defer></script>
 </head>
 <body>
+  <div class="space-backdrop" aria-hidden="true">
+    <div class="space-orbit"></div>
+    <div class="space-nebula space-nebula-1"></div>
+    <div class="space-nebula space-nebula-2"></div>
+    <div class="space-nebula space-nebula-3"></div>
+    <div class="space-stars space-stars-sm"></div>
+    <div class="space-stars space-stars-md"></div>
+    <div class="space-stars space-stars-lg"></div>
+    <div class="space-meteor space-meteor-1"></div>
+    <div class="space-meteor space-meteor-2"></div>
+  </div>
   <!-- BARRA FINA DE PROGRESSO DE REQUISIÇÕES -->
   <div id="top-loading-bar" class="top-loading-bar" aria-hidden="true"></div>
 
@@ -15,26 +26,26 @@
   <div id="auth-screen" class="auth-screen">
     <div class="auth-card">
       <div class="auth-logo" aria-hidden="true">
-        <svg viewBox="0 0 24 24" class="icon-svg icon-xl" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-          <path d="M9 12l2 2 4-4" />
+        <svg viewBox="0 0 24 24" class="icon-svg icon-xl" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4.5 6.5L12 18.5L19.5 6.5" />
+          <path d="M9 6.5L12 11.5L15 6.5" />
         </svg>
       </div>
-      <h1 id="auth-title" class="auth-title">MapBuy Cofre Financeiro</h1>
-      <p id="auth-subtitle" class="auth-subtitle">Verificando integridade do cofre criptografado...</p>
+      <h1 id="auth-title" class="auth-title">Velo</h1>
+      <p id="auth-subtitle" class="auth-subtitle">Seu controle financeiro pessoal — veja quanto entra, quanto sai e quanto sobra no mês.</p>
 
       <div class="security-badges">
-        <span class="sec-badge">AES-256-GCM</span>
-        <span class="sec-badge">PBKDF2 210k</span>
-        <span class="sec-badge">C# / .NET 10</span>
-        <span class="sec-badge">Local 127.0.0.1</span>
+        <span class="sec-badge">100% Privado</span>
+        <span class="sec-badge">Salvo no seu PC</span>
+        <span class="sec-badge">Sem mensalidade</span>
+        <span class="sec-badge">Funciona offline</span>
       </div>
 
       <form id="auth-form" class="auth-form">
         <div class="form-group">
-          <label for="auth-password">Senha mestre</label>
+          <label for="auth-password">Sua senha de acesso</label>
           <div class="password-field">
-            <input type="password" id="auth-password" class="input input-has-addon" minlength="6" autocomplete="current-password" placeholder="Mínimo de 6 caracteres" required />
+            <input type="password" id="auth-password" class="input input-has-addon" minlength="6" autocomplete="current-password" placeholder="Digite sua senha (mín. 6 caracteres)" required />
             <button type="button" id="btn-toggle-auth-pwd" class="pwd-toggle-btn" aria-label="Mostrar ou ocultar senha" title="Mostrar ou ocultar senha">
               <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
@@ -49,17 +60,17 @@
         </div>
 
         <div id="auth-confirm-group" class="form-group" hidden>
-          <label for="auth-password-confirm">Confirmar senha mestre</label>
-          <input type="password" id="auth-password-confirm" class="input" minlength="6" autocomplete="new-password" placeholder="Repita a senha mestre" />
+          <label for="auth-password-confirm">Repita sua senha</label>
+          <input type="password" id="auth-password-confirm" class="input" minlength="6" autocomplete="new-password" placeholder="Confirme a senha" />
         </div>
 
         <div id="auth-error" class="auth-error" hidden></div>
 
-        <button type="submit" id="auth-submit-btn" class="btn btn-primary auth-submit">Desbloquear Cofre</button>
+        <button type="submit" id="auth-submit-btn" class="btn btn-primary auth-submit">Entrar</button>
       </form>
 
       <p class="auth-foot">
-        Armazenamento criptografado em disco (<code>vault.enc</code>) sem exposição em <code>localStorage</code>.
+        Seus dados ficam protegidos por senha somente neste computador, sem enviar nada para a nuvem.
       </p>
     </div>
   </div>
@@ -72,14 +83,14 @@
       <div class="sidebar-top">
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="3" width="18" height="18" rx="4" />
-              <path d="M7 15l3-3 3 2 4-5" />
+            <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4.5 6.5L12 18.5L19.5 6.5" />
+              <path d="M9 6.5L12 11.5L15 6.5" />
             </svg>
           </div>
           <div class="brand-meta">
-            <div class="brand-title">MapBuy</div>
-            <div class="brand-sub">Gestão Financeira</div>
+            <div class="brand-title">Velo</div>
+            <div class="brand-sub">Finanças Privadas</div>
           </div>
           <button type="button" id="btn-sidebar-collapse" class="sidebar-collapse-btn" title="Recolher barra lateral" aria-label="Recolher barra lateral">
             <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
@@ -88,7 +99,7 @@
           </button>
         </div>
 
-        <div class="nav-group-label">Análise</div>
+        <div class="nav-group-label">Dia a Dia</div>
         <nav class="nav-list">
           <button type="button" class="nav-item active" data-view="dashboard" title="Visão Geral (1)">
             <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5" /><rect x="14" y="3" width="7" height="5" rx="1.5" /><rect x="14" y="12" width="7" height="9" rx="1.5" /><rect x="3" y="16" width="7" height="5" rx="1.5" /></svg>
@@ -100,77 +111,90 @@
             <span class="nav-label">Lançamentos</span>
             <kbd class="nav-kbd">2</kbd>
           </button>
+          <button type="button" class="nav-item" data-view="banks" title="Importar Extrato (6)">
+            <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18" /><path d="M3 10h18" /><path d="M5 6l7-3 7 3" /><path d="M4 10v11" /><path d="M9 10v11" /><path d="M15 10v11" /><path d="M20 10v11" /></svg>
+            <span class="nav-label">Importar Extrato</span>
+            <kbd class="nav-kbd">6</kbd>
+          </button>
         </nav>
 
-        <div class="nav-group-label">Gestão</div>
+        <div class="nav-group-label">Controle &amp; Futuro</div>
         <nav class="nav-list">
-          <button type="button" class="nav-item" data-view="budget" title="Orçamento 50/30/20 (3)">
-            <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83" /><path d="M22 12A10 10 0 0 0 12 2v10z" /></svg>
-            <span class="nav-label">Orçamento 50/30/20</span>
-            <kbd class="nav-kbd">3</kbd>
-          </button>
-          <button type="button" class="nav-item" data-view="cards" title="Cartões e Parcelas (4)">
+          <button type="button" class="nav-item" data-view="cards" title="Cartões (4)">
             <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2" /><line x1="2" y1="10" x2="22" y2="10" /></svg>
-            <span class="nav-label">Cartões e Parcelas</span>
+            <span class="nav-label">Cartões</span>
             <kbd class="nav-kbd">4</kbd>
-          </button>
-          <button type="button" class="nav-item" data-view="goals" title="Metas e Reserva (5)">
-            <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.5" /></svg>
-            <span class="nav-label">Metas e Reserva</span>
-            <kbd class="nav-kbd">5</kbd>
-          </button>
-          <button type="button" class="nav-item" data-view="banks" title="Bancos e Importação (6)">
-            <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18" /><path d="M3 10h18" /><path d="M5 6l7-3 7 3" /><path d="M4 10v11" /><path d="M9 10v11" /><path d="M15 10v11" /><path d="M20 10v11" /></svg>
-            <span class="nav-label">Bancos &amp; Importação</span>
-            <kbd class="nav-kbd">6</kbd>
           </button>
           <button type="button" class="nav-item" data-view="loans" title="Empréstimos (7)">
             <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1v22" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>
             <span class="nav-label">Empréstimos</span>
             <kbd class="nav-kbd">7</kbd>
           </button>
-          <button type="button" class="nav-item" data-view="advisor" title="Bot &amp; Projeção (8)">
+          <button type="button" class="nav-item" data-view="budget" title="Orçamento (3)">
+            <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83" /><path d="M22 12A10 10 0 0 0 12 2v10z" /></svg>
+            <span class="nav-label">Orçamento</span>
+            <kbd class="nav-kbd">3</kbd>
+          </button>
+          <button type="button" class="nav-item" data-view="goals" title="Metas e Reserva (5)">
+            <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.5" /></svg>
+            <span class="nav-label">Metas e Reserva</span>
+            <kbd class="nav-kbd">5</kbd>
+          </button>
+          <button type="button" class="nav-item" data-view="advisor" title="Previsão &amp; Assistente (8)">
             <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
-            <span class="nav-label">Bot &amp; Projeção</span>
+            <span class="nav-label">Previsão &amp; Assistente</span>
             <kbd class="nav-kbd">8</kbd>
           </button>
         </nav>
       </div>
 
       <div class="sidebar-footer">
-        <div class="nav-group-label">Cofre &amp; Segurança</div>
-        <button type="button" id="btn-lock-vault" class="side-action" title="Bloquear Cofre">
+        <div class="nav-group-label">Atalhos &amp; Segurança</div>
+        <button type="button" id="btn-undo-backup" class="side-action" title="Desfazer última alteração salva">
+          <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6" /><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" /></svg>
+          <span class="side-label">Desfazer Última Ação</span>
+        </button>
+        <button type="button" id="btn-lock-vault" class="side-action" title="Bloquear acesso com senha">
           <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
-          <span class="side-label">Bloquear Cofre</span>
+          <span class="side-label">Bloquear Velo</span>
         </button>
-        <button type="button" id="btn-change-password" class="side-action" title="Alterar Senha Mestre">
-          <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" /></svg>
-          <span class="side-label">Alterar Senha</span>
-        </button>
-        <button type="button" id="btn-demo-data" class="side-action" title="Carregar dados de exemplo">
-          <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10.7l-6.1 1.9L12 18.4l-1.9-5.8L4 10.7l6.1-1.9z" /></svg>
-          <span class="side-label">Dados de Exemplo</span>
-        </button>
-        <button type="button" id="btn-export-enc" class="side-action" title="Exportar Backup Criptografado">
-          <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
-          <span class="side-label">Backup (.enc)</span>
-        </button>
-        <button type="button" id="btn-restore-enc" class="side-action" title="Restaurar Backup Criptografado">
-          <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
-          <span class="side-label">Restaurar (.enc)</span>
-        </button>
-        <button type="button" id="btn-export-csv" class="side-action" title="Exportar CSV do mês">
-          <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="16" y2="17" /></svg>
-          <span class="side-label">Exportar CSV</span>
-        </button>
-        <button type="button" id="btn-print-report" class="side-action" title="Imprimir ou salvar relatório mensal em PDF">
-          <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9" /><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" /></svg>
-          <span class="side-label">Imprimir / PDF</span>
-        </button>
-        <button type="button" id="btn-reset-data" class="side-action danger" title="Limpar todos os dados">
-          <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /></svg>
-          <span class="side-label">Limpar Tudo</span>
-        </button>
+
+        <details class="side-more-details">
+          <summary class="side-action side-more-summary" title="Backup, relatórios e opções avançadas">
+            <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
+            <span class="side-label">Backup e Opções</span>
+          </summary>
+          <div class="side-more-body">
+            <button type="button" id="btn-export-enc" class="side-action" title="Salvar cópia de segurança protegida por senha">
+              <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+              <span class="side-label">Salvar Backup (.enc)</span>
+            </button>
+            <button type="button" id="btn-restore-enc" class="side-action" title="Restaurar cópia de segurança">
+              <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
+              <span class="side-label">Restaurar Backup (.enc)</span>
+            </button>
+            <button type="button" id="btn-export-csv" class="side-action" title="Baixar planilha do mês em CSV">
+              <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="16" y2="17" /></svg>
+              <span class="side-label">Exportar Planilha (CSV)</span>
+            </button>
+            <button type="button" id="btn-print-report" class="side-action" title="Imprimir ou salvar relatório mensal em PDF">
+              <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9" /><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" /></svg>
+              <span class="side-label">Imprimir / PDF</span>
+            </button>
+            <button type="button" id="btn-change-password" class="side-action" title="Alterar sua senha de acesso">
+              <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" /></svg>
+              <span class="side-label">Alterar Senha</span>
+            </button>
+            <button type="button" id="btn-demo-data" class="side-action" title="Carregar dados de exemplo para testar">
+              <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10.7l-6.1 1.9L12 18.4l-1.9-5.8L4 10.7l6.1-1.9z" /></svg>
+              <span class="side-label">Dados de Exemplo</span>
+            </button>
+            <button type="button" id="btn-reset-data" class="side-action danger" title="Apagar todos os dados salvos">
+              <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /></svg>
+              <span class="side-label">Apagar Tudo</span>
+            </button>
+          </div>
+        </details>
       </div>
     </aside>
 
@@ -183,9 +207,9 @@
           <div>
             <h1 id="page-title" class="page-title">Visão Geral</h1>
           </div>
-          <span class="vault-pill">
+          <span class="vault-pill" title="Criptografia AES-256-GCM local neste computador">
             <svg viewBox="0 0 24 24" class="icon-svg icon-xs" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>
-            AES-256 Local
+            Privado no seu PC
           </span>
         </div>
 
@@ -207,6 +231,7 @@
           </div>
 
           <button type="button" id="btn-today-month" class="btn btn-secondary btn-sm" hidden>Mês Atual</button>
+          <button type="button" id="btn-open-guide" class="btn btn-secondary btn-sm" title="Guia rápido de como usar o Velo">? Como usar</button>
 
           <button type="button" id="btn-privacy-toggle" class="btn btn-icon" title="Ocultar ou mostrar valores (P)" aria-label="Alternar modo privacidade"></button>
           <button type="button" id="btn-theme-toggle" class="btn btn-icon" title="Alternar tema claro/escuro" aria-label="Alternar tema"></button>
@@ -226,14 +251,22 @@
         <section id="view-dashboard" class="view-section">
           <div id="welcome-banner" class="welcome-banner" hidden>
             <div>
-              <h2>Cofre desbloqueado e pronto para operação</h2>
-              <p>Todos os cálculos utilizam precisão decimal exata no servidor C#/.NET 10 com persistência criptografada em AES-256-GCM.</p>
+              <h2>Bem-vindo ao Velo! Comece em 3 passos simples</h2>
+              <p>Registre seus ganhos e gastos ou importe o extrato direto do seu banco para ver quanto sobra no mês.</p>
+              <div class="welcome-steps">
+                <span class="welcome-step-pill"><strong>1.</strong> Lance ou importe</span>
+                <span class="welcome-step-pill"><strong>2.</strong> Cadastre seus cartões</span>
+                <span class="welcome-step-pill"><strong>3.</strong> Acompanhe o saldo</span>
+              </div>
             </div>
             <div class="welcome-actions">
               <button type="button" id="btn-welcome-add" class="btn btn-primary">+ Primeiro Lançamento</button>
-              <button type="button" id="btn-welcome-demo" class="btn btn-secondary">Carregar Dados de Exemplo</button>
+              <button type="button" id="btn-welcome-import" class="btn btn-secondary" data-goto="banks">Importar Extrato</button>
+              <button type="button" id="btn-welcome-demo" class="btn btn-secondary">Ver Dados de Exemplo</button>
             </div>
           </div>
+
+          <div id="dashboard-hero" class="dash-hero" hidden></div>
 
           <div class="kpi-grid" id="dashboard-kpis"></div>
           <div class="quick-strip" id="dashboard-quick-strip"></div>
@@ -242,8 +275,8 @@
             <div class="card">
               <div class="card-header">
                 <div>
-                  <h2 class="card-title">Saúde Financeira e Diagnóstico</h2>
-                  <p class="card-subtitle">Índice composto por poupança, aderência a limites, reserva e cartões</p>
+                  <h2 class="card-title">Saúde Financeira</h2>
+                  <p class="card-subtitle">Resumo rápido de como estão suas contas no mês</p>
                 </div>
               </div>
               <div id="health-widget"></div>
@@ -253,7 +286,7 @@
               <div class="card-header">
                 <div>
                   <h2 class="card-title">Alocação 50 / 30 / 20</h2>
-                  <p class="card-subtitle">Execução frente à meta sobre a receita líquida</p>
+                  <p class="card-subtitle">Quanto vai para essenciais, estilo de vida e reservas</p>
                 </div>
                 <button type="button" class="btn btn-secondary btn-sm" data-goto="budget">Configurar</button>
               </div>
@@ -266,7 +299,7 @@
               <div class="card-header">
                 <div>
                   <h2 class="card-title">Fluxo de Caixa (6 Meses)</h2>
-                  <p id="cashflow-subtitle" class="card-subtitle">Evolução mensal de receitas, despesas e saldo</p>
+                  <p id="cashflow-subtitle" class="card-subtitle">Entradas, saídas e saldo ao longo dos meses</p>
                 </div>
               </div>
               <div id="chart-cashflow" class="chart-container"></div>
@@ -276,7 +309,7 @@
               <div class="card-header">
                 <div>
                   <h2 class="card-title">Despesas por Categoria</h2>
-                  <p class="card-subtitle">Participação percentual no mês selecionado</p>
+                  <p class="card-subtitle">Onde seu dinheiro está sendo gasto neste mês</p>
                 </div>
               </div>
               <div id="chart-donut" class="chart-container"></div>
@@ -288,7 +321,7 @@
               <div class="card-header">
                 <div>
                   <h2 class="card-title">Faturas de Cartão</h2>
-                  <p class="card-subtitle">Competência atual e limite disponível</p>
+                  <p class="card-subtitle">Fatura do mês e limite livre em cada cartão</p>
                 </div>
                 <button type="button" class="btn btn-secondary btn-sm" data-goto="cards">Gerenciar Cartões</button>
               </div>
@@ -299,7 +332,7 @@
               <div class="card-header">
                 <div>
                   <h2 class="card-title">Movimentações Recentes</h2>
-                  <p class="card-subtitle">Últimos lançamentos da competência</p>
+                  <p class="card-subtitle">Últimos ganhos e gastos do mês</p>
                 </div>
                 <button type="button" class="btn btn-secondary btn-sm" data-goto="transactions">Ver Extrato</button>
               </div>
@@ -323,26 +356,29 @@
           <div class="card">
             <div class="card-header">
               <div>
-                <h2 class="card-title">Extrato de Lançamentos</h2>
-                <p class="card-subtitle">Filtre por tipo, categoria, natureza ou clique nos cabeçalhos para ordenar</p>
+                <h2 class="card-title">Lançamentos do Mês</h2>
+                <p class="card-subtitle">Todos os seus ganhos e gastos do mês selecionado.</p>
               </div>
               <div class="inline-actions">
-                <button type="button" id="btn-clone-fixed" class="btn btn-secondary btn-sm">Clonar fixas do mês anterior</button>
+                <button type="button" id="btn-clone-fixed" class="btn btn-secondary btn-sm" title="Copia as contas fixas do mês anterior para este mês">Repetir contas fixas</button>
                 <button type="button" id="btn-tx-add" class="btn btn-primary btn-sm">+ Novo Lançamento</button>
               </div>
             </div>
 
-            <div class="chip-bar" id="tx-quick-chips" role="group" aria-label="Filtros rápidos">
-              <button type="button" class="chip active" data-chip="all">Todos</button>
-              <button type="button" class="chip" data-chip="income">Receitas</button>
-              <button type="button" class="chip" data-chip="expense">Despesas</button>
-              <button type="button" class="chip" data-chip="fixa">Apenas Fixas</button>
-              <button type="button" class="chip" data-chip="variavel">Apenas Variáveis</button>
-              <button type="button" class="chip" data-chip="credito">No Cartão</button>
+            <div class="tx-toolbar-main">
+              <input type="search" id="filter-search" class="input" placeholder="Buscar gasto ou receita..." />
+              <div class="chip-bar" id="tx-quick-chips" role="group" aria-label="Filtros rápidos">
+                <button type="button" class="chip active" data-chip="all">Todos</button>
+                <button type="button" class="chip" data-chip="income">Receitas</button>
+                <button type="button" class="chip" data-chip="expense">Despesas</button>
+                <button type="button" class="chip" data-chip="credito">No Cartão</button>
+                <button type="button" class="chip" data-chip="fixa">Fixas</button>
+                <button type="button" class="chip" data-chip="variavel">Variáveis</button>
+              </div>
+              <button type="button" id="btn-toggle-adv-filters" class="btn btn-secondary btn-sm">Mais filtros <span id="adv-filters-badge" class="filter-count-badge" hidden>0</span></button>
             </div>
 
-            <div class="filter-bar">
-              <input type="search" id="filter-search" class="input" placeholder="Buscar por descrição ou observação..." />
+            <div id="tx-adv-filters" class="filter-bar tx-adv-filters" hidden>
               <select id="filter-type" class="select">
                 <option value="all">Todos os tipos</option>
                 <option value="income">Receitas</option>
@@ -362,6 +398,9 @@
                 <option value="debito">Débito</option>
                 <option value="dinheiro">Dinheiro</option>
                 <option value="credito">Cartão de Crédito</option>
+              </select>
+              <select id="filter-card" class="select" aria-label="Filtrar por cartão">
+                <option value="all">Todos os cartões</option>
               </select>
               <button type="button" id="btn-clear-filters" class="btn btn-secondary btn-sm">Limpar</button>
             </div>
@@ -462,25 +501,39 @@
         <section id="view-cards" class="view-section" hidden>
           <div id="missing-installments-banner" class="welcome-banner" hidden></div>
 
+          <div class="kpi-grid kpi-grid-3" id="cards-kpis"></div>
+
           <div class="card card-spaced">
             <div class="card-header">
               <div>
-                <h2 class="card-title">Cartões de Crédito</h2>
-                <p class="card-subtitle">Selecione um cartão para auditar a fatura ou use + Lançar para registrar uma compra nele</p>
+                <h2 class="card-title">Meus Cartões de Crédito</h2>
+                <p class="card-subtitle">Clique em um cartão para ver a fatura detalhada ou use + Lançar para registrar uma compra nele</p>
               </div>
               <button type="button" id="btn-new-card" class="btn btn-primary btn-sm">+ Novo Cartão</button>
             </div>
             <div id="cards-grid" class="cards-grid"></div>
           </div>
 
-          <div class="grid-2">
+          <div class="cards-detail-grid">
             <div class="card">
               <div class="card-header">
-                <div>
-                  <h2 id="selected-card-invoice-title" class="card-title">Fatura do Mês</h2>
-                  <p id="selected-card-invoice-sub" class="card-subtitle">Selecione ou cadastre um cartão</p>
+                <div class="invoice-title-row">
+                  <span id="selected-card-swatch" class="cc-mini-swatch" hidden aria-hidden="true"><span class="cc-mini-swatch-chip"></span></span>
+                  <div>
+                    <h2 id="selected-card-invoice-title" class="card-title">Fatura do Mês</h2>
+                    <p id="selected-card-invoice-sub" class="card-subtitle">Selecione ou cadastre um cartão</p>
+                  </div>
                 </div>
                 <div id="selected-card-invoice-actions"></div>
+              </div>
+              <div id="selected-card-summary-strip" class="invoice-summary-strip" hidden></div>
+              <div id="card-quick-add-box" class="card-quick-add" hidden></div>
+              <div id="inv-batch-bar" class="batch-bar" hidden>
+                <span id="inv-batch-count" class="batch-count">0 selecionados</span>
+                <div class="inline-actions">
+                  <button type="button" id="btn-inv-batch-delete" class="btn btn-danger btn-sm">Excluir selecionados</button>
+                  <button type="button" id="btn-inv-batch-clear" class="btn btn-secondary btn-sm">Limpar seleção</button>
+                </div>
               </div>
               <div id="selected-card-invoice-body"></div>
             </div>
@@ -528,41 +581,111 @@
           <div class="card card-spaced">
             <div class="card-header">
               <div>
-                <h2 class="card-title">Importação Inteligente de Extratos e Faturas (OFX / CSV)</h2>
-                <p class="card-subtitle">100% local e offline: detecção automática de banco brasileiro, regras inteligentes e anti-duplicação</p>
+                <h2 class="card-title">Importar Extrato ou Fatura</h2>
+                <p class="card-subtitle">Traga seus gastos direto do banco em poucos cliques. Tudo fica só no seu PC e itens repetidos são ignorados automaticamente.</p>
               </div>
             </div>
 
-            <form id="form-import-preview" class="import-bar">
-              <div class="form-group">
-                <label for="import-file">Arquivos do banco (.ofx, .qfx ou .csv — aceita vários)</label>
-                <input type="file" id="import-file" class="input" accept=".ofx,.qfx,.csv,text/csv" multiple required />
+            <form id="form-import-preview" class="import-wizard">
+              <div class="import-step">
+                <div class="import-step-head">
+                  <span class="import-step-num">1</span>
+                  <div>
+                    <div class="import-step-title">Escolha ou arraste o arquivo do banco</div>
+                    <div class="import-step-sub">Aceita arquivos OFX, QFX ou CSV — você pode enviar vários de uma vez.</div>
+                  </div>
+                </div>
+
+                <div id="import-dropzone" class="import-dropzone" tabindex="0" role="button" aria-label="Escolher ou arrastar arquivo do banco">
+                  <svg viewBox="0 0 24 24" class="icon-svg icon-xl" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
+                  <div class="import-drop-title">Arraste o extrato ou fatura aqui, ou clique para escolher</div>
+                  <div class="import-drop-sub">Arquivos .OFX, .QFX ou .CSV exportados do aplicativo ou site do seu banco</div>
+                  <input type="file" id="import-file" class="sr-only-file" accept=".ofx,.qfx,.csv,text/csv" multiple />
+                </div>
+
+                <div id="import-files-bar" class="import-files-bar" hidden>
+                  <span id="import-files-text"></span>
+                  <button type="button" id="btn-import-pick-again" class="btn btn-secondary btn-sm">Trocar arquivo</button>
+                </div>
+
+                <details class="import-help-details">
+                  <summary>Não sabe como baixar o arquivo no seu banco? Veja como fazer</summary>
+                  <ul class="import-help-list">
+                    <li><strong>Nubank:</strong> Conta ou Cartão &rarr; Exportar extrato / fatura (OFX ou CSV).</li>
+                    <li><strong>Banco Inter:</strong> Extrato ou Fatura &rarr; Exportar &rarr; escolher OFX ou CSV.</li>
+                    <li><strong>Itaú:</strong> Internet Banking &rarr; Conta Corrente &rarr; Extrato &rarr; Salvar em OFX.</li>
+                    <li><strong>Bradesco:</strong> Internet Banking &rarr; Extratos &rarr; Exportar OFX ou CSV.</li>
+                    <li><strong>Santander:</strong> Internet Banking &rarr; Extrato &rarr; Exportar (OFX / Planilha CSV).</li>
+                    <li><strong>Mercado Pago:</strong> Atividade / Relatórios &rarr; Baixar extrato em CSV.</li>
+                  </ul>
+                </details>
               </div>
-              <div class="form-group">
-                <label for="import-source-mode">Origem do arquivo</label>
-                <select id="import-source-mode" class="select">
+
+              <div class="import-step">
+                <div class="import-step-head">
+                  <span class="import-step-num">2</span>
+                  <div>
+                    <div class="import-step-title">Que tipo de arquivo é este?</div>
+                    <div class="import-step-sub">Se tiver dúvida, deixe no automático que o Velo identifica para você.</div>
+                  </div>
+                </div>
+
+                <select id="import-source-mode" data-native-select hidden>
                   <option value="auto">Auto-detectar</option>
                   <option value="account">Extrato de Conta (Pix / Débito)</option>
                   <option value="card">Fatura de Cartão de Crédito</option>
                 </select>
-              </div>
-              <div class="form-group">
-                <label for="import-target-card">Cartão destino (se for fatura)</label>
-                <select id="import-target-card" class="select">
-                  <option value="">Nenhum / Débito direto</option>
-                </select>
-              </div>
-              <div class="form-group import-btn-col">
-                <button type="submit" class="btn btn-primary">Analisar Arquivos</button>
+
+                <div class="import-mode-grid" role="group" aria-label="Tipo de arquivo importado">
+                  <button type="button" class="import-mode-btn active" data-import-mode="auto">
+                    <strong>Detectar automático</strong>
+                    <span>O Velo identifica sozinho (recomendado)</span>
+                  </button>
+                  <button type="button" class="import-mode-btn" data-import-mode="account">
+                    <strong>Extrato da Conta</strong>
+                    <span>Pix, débito, salário e boletos</span>
+                  </button>
+                  <button type="button" class="import-mode-btn" data-import-mode="card">
+                    <strong>Fatura de Cartão</strong>
+                    <span>Compras no crédito e parcelas</span>
+                  </button>
+                </div>
+
+                <div id="import-card-row" class="import-card-row" hidden>
+                  <div class="form-group">
+                    <label for="import-target-card">Para qual cartão vai esta fatura?</label>
+                    <select id="import-target-card" class="select">
+                      <option value="">Nenhum / Débito direto</option>
+                    </select>
+                  </div>
+                  <button type="button" id="btn-import-new-card" class="btn btn-secondary btn-sm">+ Novo Cartão</button>
+                </div>
+
+                <div class="import-analyze-row">
+                  <button type="submit" id="btn-import-analyze" class="btn btn-primary">Analisar Arquivo</button>
+                </div>
               </div>
             </form>
 
-            <div id="import-preview-panel" class="mt-18" hidden>
+            <div id="import-preview-panel" class="import-step mt-18" hidden>
+              <div class="import-step-head">
+                <span class="import-step-num">3</span>
+                <div>
+                  <div class="import-step-title">Confira os lançamentos encontrados e importe</div>
+                  <div class="import-step-sub">Itens duplicados e pagamentos de fatura já vêm desmarcados para evitar conta repetida.</div>
+                </div>
+              </div>
+
               <div class="filter-summary-bar" id="import-preview-summary"></div>
+
+              <div id="import-card-reminder" class="import-card-reminder" hidden>
+                Este arquivo parece ser uma fatura de cartão. Selecione o cartão correspondente no Passo 2 antes de confirmar.
+              </div>
+
               <div class="inline-actions mb-12">
-                <button type="button" id="btn-import-select-new" class="btn btn-secondary btn-sm">Selecionar apenas novos</button>
+                <button type="button" id="btn-import-select-new" class="btn btn-secondary btn-sm">Marcar apenas novos</button>
                 <button type="button" id="btn-import-clear" class="btn btn-secondary btn-sm">Desmarcar todos</button>
-                <button type="button" id="btn-import-confirm" class="btn btn-emerald btn-sm">Confirmar Importação Selecionada</button>
+                <button type="button" id="btn-import-confirm" class="btn btn-emerald btn-sm">Importar selecionados</button>
               </div>
               <div class="table-wrap">
                 <table class="compact-table">
@@ -582,16 +705,56 @@
             </div>
           </div>
 
-          <div class="grid-2">
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <h2 class="card-title">Open Finance Brasil (Pluggy)</h2>
-                  <p class="card-subtitle">Conexão oficial somente leitura; suas chaves ficam criptografadas no vault.enc</p>
-                </div>
-                <span id="of-status-badge" class="badge badge-variavel">Não configurado</span>
+          <details class="card card-spaced advanced-details">
+            <summary class="advanced-details-summary">
+              <div>
+                <h2 class="card-title">Ensinar categorias automáticas (Regras)</h2>
+                <p class="card-subtitle">Crie palavras-chave (ex.: UBER, IFOOD) para o Velo categorizar seus extratos sozinho</p>
               </div>
+              <span id="rules-count-badge" class="badge badge-variavel">0 regras</span>
+            </summary>
 
+            <div class="advanced-details-body">
+              <form id="form-new-rule" class="rule-form-row">
+                <input type="text" id="rule-keyword" class="input rule-form-kw" maxlength="50" placeholder="Palavra-chave (ex: PETZ, GYMPASS)" required />
+                <select id="rule-category" class="select rule-form-cat" required></select>
+                <select id="rule-nature" class="select rule-form-nat">
+                  <option value="variavel">Variável</option>
+                  <option value="fixa">Fixa</option>
+                </select>
+                <button type="submit" class="btn btn-primary btn-sm">+ Regra</button>
+                <label class="checkbox-row rule-apply-row">
+                  <input type="checkbox" id="rule-apply-existing" checked />
+                  <span>Aplicar também aos lançamentos já importados</span>
+                </label>
+              </form>
+
+              <div class="table-wrap mt-14">
+                <table class="compact-table">
+                  <thead>
+                    <tr>
+                      <th>Palavra-chave</th>
+                      <th>Categoria</th>
+                      <th>Natureza</th>
+                      <th class="num">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rules-table-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </details>
+
+          <details class="card advanced-details">
+            <summary class="advanced-details-summary">
+              <div>
+                <h2 class="card-title">Conexão automática via Open Finance (Pluggy — avançado)</h2>
+                <p class="card-subtitle">Opcional: conecte sua conta Pluggy para puxar lançamentos sem baixar arquivos</p>
+              </div>
+              <span id="of-status-badge" class="badge badge-variavel">Não configurado</span>
+            </summary>
+
+            <div class="advanced-details-body">
               <form id="form-of-credentials" class="form-grid">
                 <div class="form-group">
                   <label for="of-client-id">Pluggy Client ID</label>
@@ -616,7 +779,7 @@
 
               <div id="of-connect-box" class="of-url-box mt-14" hidden>
                 <div class="mini-list-title">Link de Autorização Open Finance gerado</div>
-                <p class="mini-list-sub">Abra o link oficial abaixo para autorizar seu banco e, após concluir, cadastre o <code>Item ID</code> retornado ao lado.</p>
+                <p class="mini-list-sub">Abra o link oficial abaixo para autorizar seu banco e, após concluir, cadastre o <code>Item ID</code> retornado abaixo.</p>
                 <a id="of-connect-url-link" class="btn btn-primary btn-sm" href="#" target="_blank" rel="noopener noreferrer">Abrir Pluggy Connect</a>
               </div>
 
@@ -650,44 +813,7 @@
 
               <div id="of-connections-list" class="mt-14"></div>
             </div>
-
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <h2 class="card-title">Regras de Categorização Automática</h2>
-                  <p class="card-subtitle">Aplicadas automaticamente em importações OFX/CSV e sincronizações Open Finance</p>
-                </div>
-              </div>
-
-              <form id="form-new-rule" class="rule-form-row">
-                <input type="text" id="rule-keyword" class="input rule-form-kw" maxlength="50" placeholder="Palavra-chave (ex: PETZ, GYMPASS)" required />
-                <select id="rule-category" class="select rule-form-cat" required></select>
-                <select id="rule-nature" class="select rule-form-nat">
-                  <option value="variavel">Variável</option>
-                  <option value="fixa">Fixa</option>
-                </select>
-                <button type="submit" class="btn btn-primary btn-sm">+ Regra</button>
-                <label class="checkbox-row rule-apply-row">
-                  <input type="checkbox" id="rule-apply-existing" checked />
-                  <span>Aplicar também aos lançamentos já importados</span>
-                </label>
-              </form>
-
-              <div class="table-wrap mt-14">
-                <table class="compact-table">
-                  <thead>
-                    <tr>
-                      <th>Palavra-chave</th>
-                      <th>Categoria</th>
-                      <th>Natureza</th>
-                      <th class="num">Ação</th>
-                    </tr>
-                  </thead>
-                  <tbody id="rules-table-body"></tbody>
-                </table>
-              </div>
-            </div>
-          </div>
+          </details>
         </section>
 
         <!-- 7. EMPRÉSTIMOS -->
@@ -697,38 +823,40 @@
           <div class="card card-spaced">
             <div class="card-header">
               <div>
-                <h2 class="card-title">Estratégia Recomendada de Quitação</h2>
-                <p class="card-subtitle">Priorização automática por taxa de juros (Avalanche) ou saldo restante (Bola de Neve)</p>
+                <h2 class="card-title">Meus Empréstimos</h2>
+                <p class="card-subtitle">Contratos ativos, consignados em folha e registro rápido de parcelas pagas</p>
               </div>
-              <button type="button" id="btn-new-loan" class="btn btn-primary btn-sm">+ Novo Empréstimo</button>
-            </div>
-            <div id="loans-strategy-box" class="insight-item info"></div>
-          </div>
-
-          <div class="card card-spaced">
-            <div class="card-header">
-              <div>
-                <h2 class="card-title">Simulador de Quitação Antecipada (Avalanche)</h2>
-                <p class="card-subtitle">Simule quanto tempo e juros você economiza amortizando um valor extra por mês</p>
-              </div>
-            </div>
-            <div class="loan-sim-bar">
-              <div class="loan-sim-field">
-                <label for="loan-sim-extra">Amortização extra mensal (R$)</label>
-                <input type="number" id="loan-sim-extra" class="input" min="0" step="50" value="300" placeholder="Ex: 300" />
-              </div>
-              <div id="loan-sim-result" class="loan-sim-result"></div>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <h2 class="card-title">Contratos e Parcelas</h2>
-                <p class="card-subtitle">Acompanhe amortização, juros e registre parcelas pagas</p>
-              </div>
+              <button type="button" id="btn-new-loan" class="btn btn-primary">+ Novo Empréstimo</button>
             </div>
             <div id="loans-grid" class="goals-grid"></div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Estratégia Recomendada de Quitação</h2>
+                  <p class="card-subtitle">Priorização automática por taxa de juros (Avalanche) ou saldo restante (Bola de Neve)</p>
+                </div>
+              </div>
+              <div id="loans-strategy-box" class="insight-item info"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Simulador de Quitação Antecipada (Avalanche)</h2>
+                  <p class="card-subtitle">Simule quanto tempo e juros você economiza amortizando um valor extra por mês</p>
+                </div>
+              </div>
+              <div class="loan-sim-bar">
+                <div class="loan-sim-field">
+                  <label for="loan-sim-extra">Amortização extra mensal (R$)</label>
+                  <input type="number" id="loan-sim-extra" class="input" min="0" step="50" value="300" placeholder="Ex: 300" />
+                </div>
+                <div id="loan-sim-result" class="loan-sim-result"></div>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -767,12 +895,19 @@
             </div>
 
             <div class="card bot-card">
-              <div class="card-header">
+              <div class="card-header bot-card-header">
                 <div>
-                  <h2 class="card-title">MapBuy Coach (Bot Local)</h2>
-                  <p class="card-subtitle">Assistente financeiro 100% offline sobre os seus dados criptografados</p>
+                  <div class="bot-title-row">
+                    <h2 class="card-title">Velo Coach IA</h2>
+                    <span id="bot-provider-badge" class="badge bot-provider-badge">Offline</span>
+                  </div>
+                  <p id="bot-subtitle" class="card-subtitle">Agente financeiro sobre os seus dados criptografados (ações sempre pedem confirmação)</p>
                 </div>
-                <button type="button" id="btn-bot-checkin" class="btn btn-secondary btn-sm">Atualizar Check-in</button>
+                <div class="bot-header-actions">
+                  <button type="button" id="btn-bot-config" class="btn btn-secondary btn-sm">Configurar IA</button>
+                  <button type="button" id="btn-bot-reset" class="btn btn-secondary btn-sm">Nova conversa</button>
+                  <button type="button" id="btn-bot-checkin" class="btn btn-secondary btn-sm">Check-in</button>
+                </div>
               </div>
 
               <div id="bot-messages" class="bot-messages"></div>
@@ -780,8 +915,8 @@
               <div class="chip-bar mt-14" id="bot-quick-prompts"></div>
 
               <form id="form-bot-ask" class="bot-input-row">
-                <input type="text" id="bot-question" class="input" maxlength="240" placeholder="Pergunte (ex: Simule guardar R$ 800/mês)..." required />
-                <button type="submit" class="btn btn-primary">Enviar</button>
+                <input type="text" id="bot-question" class="input" maxlength="1000" placeholder="Pergunte ou peça uma ação (ex: Gastei R$ 45 no almoço no Pix)..." required />
+                <button type="submit" id="btn-bot-send" class="btn btn-primary">Enviar</button>
               </form>
             </div>
           </div>
@@ -823,68 +958,108 @@
         <input type="hidden" id="tx-id" />
         <div class="form-grid">
           <div class="form-group full">
-            <label>Tipo de movimentação</label>
+            <label>O que aconteceu?</label>
             <div class="segmented">
-              <button type="button" class="seg-btn active expense" data-tx-type="expense">Despesa</button>
-              <button type="button" class="seg-btn income" data-tx-type="income">Receita</button>
+              <button type="button" class="seg-btn active expense" data-tx-type="expense">Gastei (Despesa)</button>
+              <button type="button" class="seg-btn income" data-tx-type="income">Recebi (Receita)</button>
             </div>
           </div>
 
           <div class="form-group full">
-            <label for="tx-description">Descrição</label>
-            <input type="text" id="tx-description" class="input" maxlength="120" placeholder="Ex: Supermercado, Salário, Aluguel..." required />
+            <label>Atalhos rápidos</label>
+            <div id="tx-quick-presets" class="tx-presets"></div>
+          </div>
+
+          <div class="form-group full">
+            <label for="tx-description">O que foi?</label>
+            <input type="text" id="tx-description" class="input" maxlength="120" placeholder="Ex: Mercado, Aluguel, Uber, Salário..." required />
+            <span id="tx-auto-cat-hint" class="field-hint" hidden></span>
           </div>
 
           <div class="form-group">
-            <label for="tx-amount">Valor total (R$)</label>
+            <label for="tx-amount">Valor (R$)</label>
             <input type="number" id="tx-amount" class="input" min="0.01" step="0.01" placeholder="0,00" required />
           </div>
 
           <div class="form-group">
-            <label for="tx-date">Data</label>
+            <div class="tx-date-head">
+              <label for="tx-date">Quando?</label>
+              <div class="tx-date-quick">
+                <button type="button" class="tx-date-btn" data-tx-date-quick="today">Hoje</button>
+                <button type="button" class="tx-date-btn" data-tx-date-quick="yesterday">Ontem</button>
+              </div>
+            </div>
             <input type="date" id="tx-date" class="input" required />
           </div>
 
-          <div class="form-group">
-            <label for="tx-category">Categoria</label>
-            <select id="tx-category" class="select" required></select>
-          </div>
-
-          <div class="form-group">
-            <label for="tx-nature">Natureza</label>
-            <select id="tx-nature" class="select">
-              <option value="variavel">Variável</option>
-              <option value="fixa">Fixa / Recorrente</option>
-            </select>
-          </div>
-
-          <div class="form-group full">
-            <label for="tx-payment">Meio de pagamento</label>
-            <select id="tx-payment" class="select">
+          <div id="tx-payment-group" class="form-group full">
+            <label>Como você pagou?</label>
+            <select id="tx-payment" data-native-select hidden>
               <option value="pix">Pix</option>
               <option value="debito">Cartão de Débito</option>
               <option value="dinheiro">Dinheiro</option>
               <option value="credito">Cartão de Crédito</option>
             </select>
+            <div class="tx-pay-grid" role="group" aria-label="Forma de pagamento">
+              <button type="button" class="tx-pay-btn active" data-tx-pay="pix">Pix</button>
+              <button type="button" class="tx-pay-btn" data-tx-pay="debito">Débito</button>
+              <button type="button" class="tx-pay-btn" data-tx-pay="credito">Cartão de Crédito</button>
+              <button type="button" class="tx-pay-btn" data-tx-pay="dinheiro">Dinheiro</button>
+            </div>
           </div>
 
           <div id="tx-credit-fields" class="form-group full" hidden>
             <div class="form-grid">
               <div class="form-group">
-                <label for="tx-card">Cartão de Crédito</label>
+                <label for="tx-card">Qual cartão?</label>
                 <select id="tx-card" class="select"></select>
+                <button type="button" id="btn-tx-add-card" class="btn btn-secondary btn-sm mt-8" hidden>+ Cadastrar meu primeiro cartão</button>
+              </div>
+              <div class="form-group">
+                <label for="tx-billing-month">Qual fatura?</label>
+                <select id="tx-billing-month" class="select"></select>
               </div>
               <div class="form-group" id="tx-installments-wrap">
-                <label for="tx-installments">Parcelamento</label>
+                <label for="tx-installments">Em quantas vezes?</label>
                 <select id="tx-installments" class="select"></select>
+              </div>
+              <div class="form-group" id="tx-amount-mode-wrap" hidden>
+                <label>O valor digitado é:</label>
+                <input type="hidden" id="tx-amount-mode" value="total" />
+                <div class="segmented" role="group" aria-label="Modo de valor do parcelamento">
+                  <button type="button" class="seg-btn active" data-tx-amt-mode="total">Valor total</button>
+                  <button type="button" class="seg-btn" data-tx-amt-mode="installment">Valor da parcela</button>
+                </div>
               </div>
               <div id="tx-installment-preview" class="form-group full preview-box" hidden></div>
             </div>
           </div>
 
           <div class="form-group full">
-            <label for="tx-notes">Observações (opcional)</label>
-            <input type="text" id="tx-notes" class="input" maxlength="240" placeholder="Detalhes extras..." />
+            <label for="tx-category">Categoria</label>
+            <select id="tx-category" class="select" required></select>
+          </div>
+
+          <div class="form-group full">
+            <details id="tx-optional-details" class="loan-optional-details">
+              <summary class="loan-optional-summary">Mais opções (conta fixa todo mês, observações)</summary>
+              <div class="form-grid mt-14">
+                <div class="form-group full">
+                  <select id="tx-nature" data-native-select hidden>
+                    <option value="variavel">Variável</option>
+                    <option value="fixa">Fixa / Recorrente</option>
+                  </select>
+                  <label class="checkbox-row">
+                    <input type="checkbox" id="tx-is-fixed" />
+                    <span>Repete todo mês (conta fixa, ex.: aluguel, internet, salário)</span>
+                  </label>
+                </div>
+                <div class="form-group full">
+                  <label for="tx-notes">Observações (opcional)</label>
+                  <input type="text" id="tx-notes" class="input" maxlength="240" placeholder="Detalhes extras..." />
+                </div>
+              </div>
+            </details>
           </div>
         </div>
 
@@ -1051,28 +1226,41 @@
   <div id="modal-loan" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-loan-title">
     <div class="modal-card">
       <div class="modal-header">
-        <h2 id="modal-loan-title" class="modal-title">Novo Empréstimo / Dívida</h2>
+        <h2 id="modal-loan-title" class="modal-title">Novo Empréstimo / Financiamento</h2>
         <button type="button" class="modal-close" data-close-modal="modal-loan" aria-label="Fechar">×</button>
       </div>
       <form id="form-loan">
         <input type="hidden" id="loan-id" />
+        <input type="hidden" id="loan-start" />
+        <input type="checkbox" id="loan-deduct-salary" checked hidden />
         <div class="form-grid">
+          <div class="form-group full">
+            <label>Como este empréstimo é cobrado?</label>
+            <div class="segmented" role="group" aria-label="Tipo de cobrança do empréstimo">
+              <button type="button" class="seg-btn active gold" data-loan-mode="payroll">Consignado (Salário)</button>
+              <button type="button" class="seg-btn" data-loan-mode="regular">Comum (Boleto / Débito)</button>
+            </div>
+            <p id="loan-mode-hint" class="loan-mode-hint">Desconta automaticamente direto da sua receita/salário mensal.</p>
+          </div>
+
           <div class="form-group">
             <label for="loan-name">Nome / Contrato</label>
-            <input type="text" id="loan-name" class="input" maxlength="80" placeholder="Ex: Empréstimo Pessoal, Financiamento..." required />
+            <input type="text" id="loan-name" class="input" maxlength="80" placeholder="Ex: Consignado Nubank, Carro..." required />
           </div>
           <div class="form-group">
             <label for="loan-lender">Banco / Instituição</label>
-            <input type="text" id="loan-lender" class="input" maxlength="60" placeholder="Ex: Nubank, Itaú..." />
+            <input type="text" id="loan-lender" class="input" maxlength="60" placeholder="Ex: Nubank, Itaú, Inter..." />
+          </div>
+
+          <div class="form-group">
+            <label for="loan-installment">Parcela mensal (R$)</label>
+            <input type="number" id="loan-installment" class="input" min="0.01" step="0.01" placeholder="Ex: 771,00" required />
           </div>
           <div class="form-group">
-            <label for="loan-principal">Valor contratado (R$)</label>
-            <input type="number" id="loan-principal" class="input" min="0" step="0.01" placeholder="10000,00" />
+            <label for="loan-due">Dia do vencimento (1 a 31)</label>
+            <input type="number" id="loan-due" class="input" min="1" max="31" value="10" required />
           </div>
-          <div class="form-group">
-            <label for="loan-installment">Valor da parcela mensal (R$)</label>
-            <input type="number" id="loan-installment" class="input" min="0.01" step="0.01" required />
-          </div>
+
           <div class="form-group">
             <label for="loan-total">Total de parcelas</label>
             <input type="number" id="loan-total" class="input" min="1" max="480" value="12" required />
@@ -1081,27 +1269,35 @@
             <label for="loan-paid">Parcelas já pagas</label>
             <input type="number" id="loan-paid" class="input" min="0" max="480" value="0" required />
           </div>
-          <div class="form-group">
-            <label for="loan-rate">Taxa de juros (% ao mês)</label>
-            <input type="number" id="loan-rate" class="input" min="0" max="100" step="0.01" value="0" />
-          </div>
-          <div class="form-group">
-            <label for="loan-due">Dia de vencimento</label>
-            <input type="number" id="loan-due" class="input" min="1" max="31" value="10" required />
-          </div>
-          <div class="form-group">
-            <label for="loan-start">Mês de início</label>
-            <input type="month" id="loan-start" class="input" required />
-          </div>
-          <div class="form-group">
-            <label for="loan-notes">Observações (opcional)</label>
-            <input type="text" id="loan-notes" class="input" maxlength="240" placeholder="Detalhes do contrato..." />
-          </div>
+
           <div class="form-group full">
-            <label class="checkbox-row checkbox-card">
-              <input type="checkbox" id="loan-deduct-salary" checked />
-              <span><strong>Empréstimo Consignado</strong> — desconta automaticamente direto da receita/salário mensal</span>
-            </label>
+            <label for="loan-start-month">Mês da 1ª parcela</label>
+            <div class="loan-start-pair">
+              <select id="loan-start-month" class="select" aria-label="Mês de início do empréstimo"></select>
+              <select id="loan-start-year" class="select" aria-label="Ano de início do empréstimo"></select>
+            </div>
+          </div>
+
+          <div id="loan-live-preview" class="form-group full loan-live-preview" hidden></div>
+
+          <div class="form-group full">
+            <details id="loan-optional-details" class="loan-optional-details">
+              <summary class="loan-optional-summary">Detalhes opcionais (valor contratado, taxa de juros e observações)</summary>
+              <div class="form-grid mt-14">
+                <div class="form-group">
+                  <label for="loan-principal">Valor contratado (R$)</label>
+                  <input type="number" id="loan-principal" class="input" min="0" step="0.01" placeholder="Opcional" />
+                </div>
+                <div class="form-group">
+                  <label for="loan-rate">Taxa de juros (% ao mês)</label>
+                  <input type="number" id="loan-rate" class="input" min="0" max="100" step="0.01" value="0" />
+                </div>
+                <div class="form-group full">
+                  <label for="loan-notes">Observações</label>
+                  <input type="text" id="loan-notes" class="input" maxlength="240" placeholder="Número do contrato, condições..." />
+                </div>
+              </div>
+            </details>
           </div>
         </div>
         <div class="modal-footer">
@@ -1207,6 +1403,102 @@
       </div>
       <p id="modal-confirm-message" class="confirm-msg"></p>
       <div id="modal-confirm-actions" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: GUIA RÁPIDO -->
+  <div id="modal-guide" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-guide-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-guide-title" class="modal-title">Como usar o Velo em 1 minuto</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-guide" aria-label="Fechar">×</button>
+      </div>
+      <p class="card-subtitle mb-12">Tudo no Velo funciona 100% no seu computador, sem nuvem nem mensalidade.</p>
+      <div class="guide-grid">
+        <div class="guide-step-card">
+          <div class="guide-step-num">1</div>
+          <h3>Lançamentos rápidos</h3>
+          <p>Registre o que recebeu ou gastou em segundos usando os atalhos de categoria e parcelamento no cartão.</p>
+          <button type="button" id="btn-guide-new-tx" class="btn btn-primary btn-sm">+ Novo Lançamento</button>
+        </div>
+        <div class="guide-step-card">
+          <div class="guide-step-num">2</div>
+          <h3>Importar do banco</h3>
+          <p>Arraste o extrato ou fatura (OFX ou CSV) do seu banco. O Velo separa as compras e evita duplicados.</p>
+          <button type="button" class="btn btn-secondary btn-sm" data-guide-goto="banks">Ir para Importar Extrato</button>
+        </div>
+        <div class="guide-step-card">
+          <div class="guide-step-num">3</div>
+          <h3>Cartões &amp; Empréstimos</h3>
+          <p>Acompanhe faturas por fechamento, limite livre, consignados descontados no salário e parcelas futuras.</p>
+          <button type="button" class="btn btn-secondary btn-sm" data-guide-goto="cards">Ver Cartões</button>
+        </div>
+        <div class="guide-step-card">
+          <div class="guide-step-num">4</div>
+          <h3>Visão Geral &amp; Previsão</h3>
+          <p>Veja quanto sobra no mês, acompanhe metas e simule seus próximos 12 meses com o assistente local.</p>
+          <button type="button" class="btn btn-secondary btn-sm" data-guide-goto="advisor">Ver Previsão 12m</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-close-modal="modal-guide">Entendi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CONFIGURAÇÃO DO AGENTE DE IA -->
+  <div id="modal-ai-config" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-ai-config-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-ai-config-title" class="modal-title">Configurar Velo Coach IA</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-ai-config" aria-label="Fechar">×</button>
+      </div>
+      <form id="form-ai-config">
+        <div class="form-grid">
+          <div class="form-group full">
+            <label for="ai-provider">Provedor de IA</label>
+            <select id="ai-provider" class="input">
+              <option value="offline">Offline (Motor local baseado em regras)</option>
+              <option value="gemini">Google Gemini API</option>
+              <option value="openai">OpenAI API (ChatGPT)</option>
+              <option value="ollama">Ollama (100% local no seu PC)</option>
+            </select>
+          </div>
+
+          <div class="form-group" id="ai-model-group">
+            <label for="ai-model">Modelo</label>
+            <input type="text" id="ai-model" class="input" maxlength="100" placeholder="Ex: gemini-3.5-flash-lite" />
+          </div>
+
+          <div class="form-group" id="ai-baseurl-group">
+            <label for="ai-baseurl">URL base (opcional)</label>
+            <input type="url" id="ai-baseurl" class="input" maxlength="200" placeholder="Ex: http://127.0.0.1:11434" />
+          </div>
+
+          <div class="form-group full" id="ai-apikey-group">
+            <label for="ai-apikey">API Key <span id="ai-apikey-status" class="ai-key-hint"></span></label>
+            <input type="password" id="ai-apikey" class="input" autocomplete="off" placeholder="Cole sua chave de API aqui" />
+            <p class="ai-field-note">A chave é salva criptografada dentro do seu <code>vault.enc</code> (AES-256-GCM) e nunca volta para o navegador.</p>
+          </div>
+
+          <div class="form-group full">
+            <label for="ai-instructions">Objetivos / instruções pessoais (opcional)</label>
+            <textarea id="ai-instructions" class="input ai-textarea" rows="3" maxlength="600" placeholder="Ex: Quero quitar o cartão em 6 meses, economizar para viagem e evitar gastos com delivery."></textarea>
+          </div>
+
+          <div class="form-group full">
+            <p id="ai-privacy-note" class="ai-privacy-note"></p>
+          </div>
+        </div>
+        <div class="modal-footer ai-modal-footer">
+          <button type="button" id="btn-ai-clear" class="btn btn-secondary" hidden>Voltar para Offline</button>
+          <div class="ai-modal-footer-right">
+            <button type="button" class="btn btn-secondary" data-close-modal="modal-ai-config">Cancelar</button>
+            <button type="submit" id="btn-ai-save" class="btn btn-secondary" data-test="false">Salvar</button>
+            <button type="submit" id="btn-ai-test-save" class="btn btn-primary" data-test="true">Testar e Salvar</button>
+          </div>
+        </div>
+      </form>
     </div>
   </div>
 

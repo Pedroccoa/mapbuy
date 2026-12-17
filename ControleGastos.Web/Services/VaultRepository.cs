@@ -9,7 +9,6 @@ public sealed class VaultRepository
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     private VaultState? _unlockedState;
-    private string? _activePassword;
     private byte[]? _activeSalt;
     private byte[]? _activeKey;
 
@@ -23,7 +22,9 @@ public sealed class VaultRepository
 
     public bool VaultExists() => File.Exists(_vaultFilePath);
 
-    public bool IsUnlocked() => _unlockedState is not null && _activePassword is not null && _activeKey is not null;
+    public bool HasRollingBackup() => File.Exists(_vaultFilePath + ".bak");
+
+    public bool IsUnlocked() => _unlockedState is not null && _activeKey is not null && _activeSalt is not null;
 
     public async Task SetupNewVaultAsync(string password)
     {
@@ -45,7 +46,6 @@ public sealed class VaultRepository
             await VaultCryptoService.SaveEncryptedFileAsync(_vaultFilePath, envelope);
 
             _unlockedState = freshState;
-            _activePassword = password;
             _activeSalt = salt;
             _activeKey = key;
         }
@@ -70,7 +70,6 @@ public sealed class VaultRepository
             FinanceEngine.EnsureStateIntegrity(state);
 
             _unlockedState = state;
-            _activePassword = password;
             _activeSalt = salt;
             _activeKey = key;
         }
@@ -103,12 +102,12 @@ public sealed class VaultRepository
         await _gate.WaitAsync();
         try
         {
-            if (_unlockedState is null || _activePassword is null)
+            if (_unlockedState is null || _activeKey is null || _activeSalt is null)
             {
                 throw new UnauthorizedAccessException("O cofre está bloqueado.");
             }
 
-            if (!string.Equals(currentPassword, _activePassword, StringComparison.Ordinal))
+            if (!VaultCryptoService.VerifyPasswordWithKey(currentPassword, _activeSalt, _activeKey))
             {
                 throw new CryptographicException("A senha atual está incorreta.");
             }
@@ -117,7 +116,6 @@ public sealed class VaultRepository
             (EncryptedVaultEnvelope envelope, byte[] newKey, byte[] newSalt) = VaultCryptoService.EncryptAndReturnKey(_unlockedState, newPassword, existingSalt: null);
             await VaultCryptoService.SaveEncryptedFileAsync(_vaultFilePath, envelope);
 
-            _activePassword = newPassword;
             if (_activeSalt is not null) CryptographicOperations.ZeroMemory(_activeSalt);
             if (_activeKey is not null) CryptographicOperations.ZeroMemory(_activeKey);
             _activeSalt = newSalt;
@@ -151,14 +149,22 @@ public sealed class VaultRepository
         await _gate.WaitAsync();
         try
         {
-            if (_unlockedState is null || _activePassword is null || _activeKey is null || _activeSalt is null)
+            if (_unlockedState is null || _activeKey is null || _activeSalt is null)
             {
                 throw new UnauthorizedAccessException("O cofre está bloqueado.");
             }
 
             // Trabalha em uma cópia serializada para não corromper o estado em memória se a validação falhar
             byte[] snapshotBytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(_unlockedState, VaultCryptoService.JsonOptions);
-            VaultState candidate = System.Text.Json.JsonSerializer.Deserialize<VaultState>(snapshotBytes, VaultCryptoService.JsonOptions)!;
+            VaultState candidate;
+            try
+            {
+                candidate = System.Text.Json.JsonSerializer.Deserialize<VaultState>(snapshotBytes, VaultCryptoService.JsonOptions)!;
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(snapshotBytes);
+            }
 
             T result = mutator(candidate);
             FinanceEngine.EnsureStateIntegrity(candidate);
@@ -197,7 +203,7 @@ public sealed class VaultRepository
         await _gate.WaitAsync();
         try
         {
-            if (_unlockedState is null || _activePassword is null || _activeKey is null || _activeSalt is null)
+            if (_unlockedState is null || _activeKey is null || _activeSalt is null)
             {
                 throw new UnauthorizedAccessException("O cofre está bloqueado.");
             }
@@ -206,7 +212,46 @@ public sealed class VaultRepository
             (VaultState restoredState, _) = VaultCryptoService.Decrypt(incoming, backupPassword);
             FinanceEngine.EnsureStateIntegrity(restoredState);
 
-            // Re-criptografa com a senha ativa da sessão atual
+            // Re-criptografa com a chave ativa da sessão atual
+            EncryptedVaultEnvelope reEncrypted = VaultCryptoService.EncryptWithKey(restoredState, _activeKey, _activeSalt);
+            await VaultCryptoService.SaveEncryptedFileAsync(_vaultFilePath, reEncrypted);
+
+            _unlockedState = restoredState;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task RollbackToLastBackupAsync()
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            if (_unlockedState is null || _activeKey is null || _activeSalt is null)
+            {
+                throw new UnauthorizedAccessException("O cofre está bloqueado.");
+            }
+
+            string bakPath = _vaultFilePath + ".bak";
+            if (!File.Exists(bakPath))
+            {
+                throw new InvalidOperationException("Nenhuma alteração anterior disponível para desfazer.");
+            }
+
+            EncryptedVaultEnvelope bakEnv = await VaultCryptoService.LoadEncryptedFileAsync(bakPath);
+            VaultState restoredState;
+            try
+            {
+                restoredState = VaultCryptoService.DecryptWithKey(bakEnv, _activeKey);
+            }
+            catch (CryptographicException)
+            {
+                throw new CryptographicException("O backup anterior foi salvo com outra senha mestre. Use 'Restaurar (.enc)'.");
+            }
+
+            FinanceEngine.EnsureStateIntegrity(restoredState);
             EncryptedVaultEnvelope reEncrypted = VaultCryptoService.EncryptWithKey(restoredState, _activeKey, _activeSalt);
             await VaultCryptoService.SaveEncryptedFileAsync(_vaultFilePath, reEncrypted);
 
@@ -221,7 +266,6 @@ public sealed class VaultRepository
     private void ClearUnlockedMemory()
     {
         _unlockedState = null;
-        _activePassword = null;
         if (_activeSalt is not null)
         {
             CryptographicOperations.ZeroMemory(_activeSalt);
