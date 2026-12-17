@@ -9,8 +9,8 @@ Aplicação web local desenvolvida em **C# / .NET 10** com cofre criptografado e
 - **Lançamentos & Edição em Lote**: extrato ordenável, filtros rápidos, clonagem de contas fixas do mês anterior e seleção múltipla para alterar categoria/natureza ou excluir em lote.
 - **Cartões & Parcelas (12 Meses)**: fechamento e vencimento por cartão, limite usado/disponível com baixa por fatura paga, projeção de 12 meses e detecção automática de parcelas faltantes entre faturas.
 - **Empréstimos & Consignado**: cadastro guiado com prévia ao vivo, alternância simples entre **Consignado (desconta direto no salário)** e **Comum**, estratégia Avalanche/Bola de Neve e simulador de quitação antecipada.
-- **Bancos & Importação (OFX / CSV / Open Finance)**: leitura offline de extratos e faturas brasileiras (Nubank, Itaú etc.), anti-duplicação e regras de categorização com aplicação retroativa.
-- **Velo Coach (Bot Local) & Planejador Salarial**: projeção de 12 meses baseada no salário líquido e assistente offline integrado.
+- **Bancos & Importação (OFX / CSV / PDF / Open Finance)**: leitura offline de extratos e faturas brasileiras (Nubank, Itaú etc.), importação de faturas em **PDF assistida por IA (Gemini)**, anti-duplicação, regras de categorização com aplicação retroativa e **sugestão local de categoria (Naive Bayes)** treinada no seu próprio histórico.
+- **Velo Coach IA & Planejador Salarial**: projeção de 12 meses baseada no salário líquido, **painel automático de assinaturas e recorrências**, chat rápido flutuante (`Ctrl+K` ou botão *Coach IA*) e agente de IA configurável (**Google Gemini**, **OpenAI**, **Ollama 100% local** ou **Offline** com fallback automático). As chaves e o histórico opcional ficam criptografados no `vault.enc`, e todas as ações (lançar, editar, excluir, pagar fatura/empréstimo, criar/aportar metas, limites, regras e projetar parcelas) exigem confirmação explícita antes de salvar.
 - **Relatórios**: exportação para CSV (`UTF-8 BOM`), backup criptografado (`.enc`) e relatório mensal imprimível / PDF (`@media print`).
 
 ## Como Executar (Desenvolvimento)
@@ -36,3 +36,13 @@ powershell -ExecutionPolicy Bypass -File .\empacotar-cliente.ps1
 ```
 
 O pacote será gerado em `dist\Velo\` e `dist\Velo-Windows.zip`.
+
+## Modelo Local Próprio (Ollama)
+
+Para rodar uma IA 100% local sem API key e personalizada para o Velo, há um `Modelfile` pronto em `ai/Modelfile.velo-coach`:
+
+```powershell
+ollama create velo-coach -f ai/Modelfile.velo-coach
+```
+
+Depois, no Velo (**Previsão & Assistente → Configurar IA**), selecione **Ollama (100% local)** e informe o modelo `velo-coach` (ou clique em **Buscar modelos**).

@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using ControleGastos.Web.Endpoints;
 using ControleGastos.Web.Models;
 using ControleGastos.Web.Services;
 
@@ -1393,129 +1394,9 @@ public static class Program
             return Results.Ok(new { ok = true });
         });
 
-        app.MapGet("/api/bot/checkin", async (string? month, bool? ai, VaultRepository repo, FinancialAiAgentService aiAgent, CancellationToken ct) =>
-        {
-            string mKey = FinanceEngine.NormalizeMonthKey(month);
-            VaultState snapshot = await SnapshotVaultAsync(repo);
-            BotReplyDto reply = await aiAgent.BuildCheckInAsync(snapshot, mKey, useAi: ai == true, ct);
-            return Results.Ok(reply);
-        });
-
-        app.MapPost("/api/bot/ask", async (BotQuestionInput input, VaultRepository repo, FinancialAiAgentService aiAgent, CancellationToken ct) =>
-        {
-            string mKey = FinanceEngine.NormalizeMonthKey(input.Month);
-            VaultState snapshot = await SnapshotVaultAsync(repo);
-            BotReplyDto reply = await aiAgent.AskAsync(snapshot, mKey, input.Question, ct);
-            return Results.Ok(reply);
-        });
-
-        // --- Agente de IA Financeiro (Configuração, Histórico e Ações com Confirmação) ---
-
-        app.MapGet("/api/agent/config", async (VaultRepository repo) =>
-        {
-            AiAgentStatusDto status = await repo.ReadAsync(state => FinancialAiAgentService.BuildStatus(state.AiAgent));
-            return Results.Ok(status);
-        });
-
-        app.MapPut("/api/agent/config", async (AiAgentConfigInput input, VaultRepository repo, FinancialAiAgentService aiAgent, CancellationToken ct) =>
-        {
-            try
-            {
-                AiAgentConfigModel existing = await repo.ReadAsync(state => state.AiAgent ?? new AiAgentConfigModel());
-                AiAgentConfigModel normalized = FinancialAiAgentService.NormalizeAndValidateConfig(existing, input);
-
-                if (input.TestConnection && normalized.Provider != FinancialAiAgentService.ProviderOffline)
-                {
-                    await aiAgent.TestConnectionAsync(normalized, ct);
-                }
-
-                await repo.MutateAsync(state =>
-                {
-                    state.AiAgent = normalized;
-                    return true;
-                });
-
-                return Results.Ok(FinancialAiAgentService.BuildStatus(normalized));
-            }
-            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException or TaskCanceledException)
-            {
-                return Results.BadRequest(new { error = ex.Message });
-            }
-        });
-
-        app.MapDelete("/api/agent/config", async (VaultRepository repo) =>
-        {
-            var empty = new AiAgentConfigModel();
-            await repo.MutateAsync(state =>
-            {
-                state.AiAgent = empty;
-                return true;
-            });
-            return Results.Ok(FinancialAiAgentService.BuildStatus(empty));
-        });
-
-        app.MapGet("/api/agent/history", (FinancialAiAgentService aiAgent) =>
-        {
-            return Results.Ok(new { messages = aiAgent.GetHistory() });
-        });
-
-        app.MapPost("/api/agent/reset", (FinancialAiAgentService aiAgent) =>
-        {
-            aiAgent.ClearSessionState();
-            return Results.Ok(new { ok = true });
-        });
-
-        app.MapPost("/api/agent/actions/{id}/confirm", async (string id, VaultRepository repo, FinancialAiAgentService aiAgent) =>
-        {
-            try
-            {
-                FinancialAiAgentService.PendingActionRecord action = aiAgent.GetPendingActionForConfirmation(id);
-                string message = await repo.MutateAsync(state => aiAgent.ApplyActionToState(state, action));
-                aiAgent.MarkActionStatus(id, "confirmed");
-                return Results.Ok(new AgentActionResultDto(id, "confirmed", message, true));
-            }
-            catch (KeyNotFoundException ex)
-            {
-                return Results.NotFound(new { error = ex.Message });
-            }
-            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
-            {
-                return Results.BadRequest(new { error = ex.Message });
-            }
-        });
-
-        app.MapPost("/api/agent/actions/{id}/reject", (string id, FinancialAiAgentService aiAgent) =>
-        {
-            try
-            {
-                AgentActionResultDto result = aiAgent.RejectAction(id);
-                return Results.Ok(result);
-            }
-            catch (KeyNotFoundException ex)
-            {
-                return Results.NotFound(new { error = ex.Message });
-            }
-        });
+        app.MapAgentEndpoints();
 
         return app;
-    }
-
-    private static async Task<VaultState> SnapshotVaultAsync(VaultRepository repo)
-    {
-        return await repo.ReadAsync(state =>
-        {
-            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(state, VaultCryptoService.JsonOptions);
-            try
-            {
-                VaultState clone = JsonSerializer.Deserialize<VaultState>(bytes, VaultCryptoService.JsonOptions)!;
-                FinanceEngine.EnsureStateIntegrity(clone);
-                return clone;
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(bytes);
-            }
-        });
     }
 
     private static void SetSessionCookie(HttpContext ctx, string sessionToken)

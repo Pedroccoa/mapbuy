@@ -93,6 +93,8 @@
   let botUserAsked = false;
   let aiAgentConfig = null;
   let botBusy = false;
+  let coachDrawerOpen = false;
+  let mlSuggestTimer = null;
 
   function saveUiNavState() {
     try {
@@ -316,6 +318,9 @@
         if (method !== 'GET' && method !== 'HEAD' &&
             !url.startsWith('/api/bot/ask') &&
             !url.startsWith('/api/agent/reset') &&
+            !url.startsWith('/api/agent/models') &&
+            !url.startsWith('/api/agent/parse-statement') &&
+            !url.startsWith('/api/ml/suggest-category') &&
             !url.endsWith('/reject') &&
             !url.startsWith('/api/auth/status')) {
           overviewCache.clear();
@@ -354,6 +359,8 @@
     authMode = mode;
     $('auth-screen').hidden = false;
     $('app-shell').hidden = true;
+    closeCoachDrawer();
+    if ($('btn-fab-coach')) $('btn-fab-coach').hidden = true;
     $('auth-password').value = '';
     $('auth-password').type = 'password';
     $('btn-toggle-auth-pwd').innerHTML = ICONS.eye;
@@ -525,6 +532,10 @@
       selectedCardId = null;
     }
 
+    if (activeView === 'advisor' && coachDrawerOpen) {
+      closeCoachDrawer();
+    }
+    updateCoachFabVisibility();
     renderCurrentView();
   }
 
@@ -697,6 +708,10 @@
     } catch (_) {
       window.scrollTo(0, 0);
     }
+    if (activeView === 'advisor' && coachDrawerOpen) {
+      closeCoachDrawer();
+    }
+    updateCoachFabVisibility();
     renderCurrentView();
   }
 
@@ -2941,14 +2956,76 @@
     }
   }
 
+  function updateCoachFabVisibility() {
+    const fab = $('btn-fab-coach');
+    if (!fab) return;
+    const isUnlocked = $('app-shell') && !$('app-shell').hidden;
+    fab.hidden = !isUnlocked || activeView === 'advisor' || coachDrawerOpen;
+  }
+
+  function openCoachDrawer() {
+    if (activeView === 'advisor') {
+      const inp = $('bot-question');
+      if (inp) inp.focus();
+      return;
+    }
+    const card = $('velo-bot-card');
+    const body = $('coach-drawer-body');
+    const drawer = $('coach-drawer');
+    const backdrop = $('coach-drawer-backdrop');
+    if (!card || !body || !drawer || !backdrop) return;
+    body.appendChild(card);
+    backdrop.hidden = false;
+    drawer.hidden = false;
+    coachDrawerOpen = true;
+    updateCoachFabVisibility();
+    if (!botHasLoadedCheckIn) {
+      loadBotCheckIn(false);
+    } else {
+      loadAiAgentConfig();
+    }
+    setTimeout(function () {
+      const inp = $('bot-question');
+      if (inp) inp.focus();
+    }, 60);
+  }
+
+  function closeCoachDrawer() {
+    const card = $('velo-bot-card');
+    const home = $('bot-card-home');
+    const drawer = $('coach-drawer');
+    const backdrop = $('coach-drawer-backdrop');
+    if (card && home && card.parentElement !== home) {
+      home.appendChild(card);
+    }
+    if (drawer) drawer.hidden = true;
+    if (backdrop) backdrop.hidden = true;
+    coachDrawerOpen = false;
+    updateCoachFabVisibility();
+  }
+
+  function setAiConfigError(msg) {
+    const el = $('ai-config-error');
+    if (!el) return;
+    if (msg) {
+      el.textContent = msg;
+      el.hidden = false;
+    } else {
+      el.textContent = '';
+      el.hidden = true;
+    }
+  }
+
   async function openAiConfigModal() {
     await loadAiAgentConfig();
-    const cfg = aiAgentConfig || { provider: 'offline', model: '', baseUrl: '', systemInstructions: '', isConfigured: false };
+    setAiConfigError('');
+    const cfg = aiAgentConfig || { provider: 'offline', model: '', baseUrl: '', systemInstructions: '', isConfigured: false, persistHistory: true };
     $('ai-provider').value = cfg.provider || 'offline';
     $('ai-model').value = cfg.model || (AI_PROVIDER_DEFAULTS[cfg.provider] ? AI_PROVIDER_DEFAULTS[cfg.provider].model : '');
     $('ai-baseurl').value = cfg.baseUrl || (AI_PROVIDER_DEFAULTS[cfg.provider] ? AI_PROVIDER_DEFAULTS[cfg.provider].baseUrl : '');
     $('ai-apikey').value = '';
     $('ai-instructions').value = cfg.systemInstructions || '';
+    if ($('ai-persist-history')) $('ai-persist-history').checked = cfg.persistHistory !== false;
     $('btn-ai-clear').hidden = !cfg.isConfigured && (!cfg.provider || cfg.provider === 'offline');
     syncAiConfigModalFields(true);
     openModal('modal-ai-config', '#ai-provider');
@@ -3148,10 +3225,85 @@
     box.scrollTop = box.scrollHeight;
   }
 
+  async function loadSubscriptions() {
+    const sumEl = $('subscriptions-summary');
+    const listEl = $('subscriptions-list');
+    if (!sumEl || !listEl) return;
+    try {
+      const data = await api('/api/subscriptions?month=' + encodeURIComponent(selectedMonth), { silent: true });
+      sumEl.innerHTML =
+        '<span class="badge badge-fixa">' + data.count + ' detectada(s)</span>' +
+        '<span class="badge badge-fixa">' + escapeHtml(formatCurrency(data.monthlyTotal)) + '/mês</span>' +
+        '<span class="badge badge-variavel">' + escapeHtml(formatCurrency(data.annualTotal)) + '/ano</span>';
+
+      if (!data.items || data.items.length === 0) {
+        listEl.innerHTML = '<p class="card-subtitle">Nenhuma assinatura ou despesa recorrente detectada nos últimos 6 meses.</p>';
+        return;
+      }
+
+      listEl.innerHTML =
+        '<div class="table-wrap"><table class="data-table"><thead><tr>' +
+          '<th>Descrição</th><th>Categoria</th><th>Meio</th><th class="num">Meses</th><th class="num">Último</th><th class="num">Média</th>' +
+        '</tr></thead><tbody>' +
+        data.items.map(function (it) {
+          return '<tr>' +
+            '<td><strong>' + escapeHtml(it.description) + '</strong>' + (it.isFixed ? ' <span class="badge badge-fixa">Fixa</span>' : '') + '</td>' +
+            '<td>' + escapeHtml(it.categoryName) + '</td>' +
+            '<td>' + escapeHtml((it.paymentMethod || '').toUpperCase()) + '</td>' +
+            '<td class="num">' + it.occurrences + 'x</td>' +
+            '<td class="num">' + escapeHtml(formatCurrency(it.lastAmount)) + '</td>' +
+            '<td class="num">' + escapeHtml(formatCurrency(it.averageAmount)) + '</td>' +
+          '</tr>';
+        }).join('') +
+        '</tbody></table></div>';
+    } catch (_) {
+      listEl.innerHTML = '';
+    }
+  }
+
+  function renderHistoryMessages(messages) {
+    const box = $('bot-messages');
+    box.innerHTML = '';
+    messages.forEach(function (m) {
+      if (m.role === 'user') {
+        appendUserBotMessage(m.content);
+      } else {
+        renderBotReply({
+          answer: m.content,
+          mode: m.mode || 'offline',
+          providerLabel: m.providerLabel || null,
+          fallbackReason: m.fallbackReason || null,
+          highlights: m.highlights || [],
+          proposedActions: m.proposedActions || [],
+          suggestedFollowUps: [
+            'Analise meus gastos deste mês',
+            'Onde posso cortar custos?',
+            'Quanto preciso guardar por mês?',
+            'Lançar R$ 45 de almoço no Pix'
+          ]
+        }, false);
+      }
+    });
+  }
+
   async function loadBotCheckIn(useAi) {
     try {
       if (!aiAgentConfig) {
         await loadAiAgentConfig();
+      }
+      // Ao carregar pela primeira vez sem forçar novo check-in, restaura histórico se existir
+      if (!useAi && !botHasLoadedCheckIn) {
+        try {
+          const hist = await api('/api/agent/history', { silent: true });
+          if (hist && hist.messages && hist.messages.length > 0) {
+            botHasLoadedCheckIn = true;
+            botUserAsked = true;
+            renderHistoryMessages(hist.messages);
+            return;
+          }
+        } catch (_) {
+          // segue para check-in padrão
+        }
       }
       const wantAi = Boolean(useAi && aiAgentConfig && aiAgentConfig.isConfigured);
       if (wantAi) {
@@ -3246,8 +3398,11 @@
       '</tbody></table></div>';
 
     if (!botHasLoadedCheckIn) {
-      loadBotCheckIn();
+      loadBotCheckIn(false);
+    } else if (!aiAgentConfig) {
+      loadAiAgentConfig();
     }
+    loadSubscriptions();
   }
 
   // Paleta de Comandos (Ctrl+K)
@@ -3255,6 +3410,7 @@
     const q = (query || '').trim().toLowerCase();
     const baseActions = [
       { id: 'act-new-tx', label: 'Novo Lançamento', sub: 'Atalho: N', run: function () { openTransactionModal(null); } },
+      { id: 'act-coach', label: 'Abrir Velo Coach IA', sub: 'Chat rápido com o agente financeiro', run: function () { openCoachDrawer(); } },
       { id: 'act-guide', label: 'Abrir guia: Como usar o Velo', sub: 'Ajuda rápida', run: function () { openModal('modal-guide'); } },
       { id: 'nav-dashboard', label: 'Ir para Visão Geral', sub: 'Atalho: 1', run: function () { switchView('dashboard'); } },
       { id: 'nav-transactions', label: 'Ir para Lançamentos', sub: 'Atalho: 2', run: function () { switchView('transactions'); } },
@@ -4167,6 +4323,31 @@
           }
         }
       }
+      // Fallback: classificador ML local (Naive Bayes sobre o histórico do cofre)
+      if (mlSuggestTimer) clearTimeout(mlSuggestTimer);
+      const rawDesc = $('tx-description').value.trim();
+      mlSuggestTimer = setTimeout(async function () {
+        if ($('tx-id').value || txCatManuallyChanged || $('tx-description').value.trim() !== rawDesc) return;
+        try {
+          const sug = await api('/api/ml/suggest-category', {
+            method: 'POST',
+            silent: true,
+            body: JSON.stringify({ description: rawDesc, type: txFormType })
+          });
+          if (sug && sug.categoryId && !txCatManuallyChanged) {
+            $('tx-category').value = sug.categoryId;
+            if (sug.nature) {
+              $('tx-nature').value = sug.nature;
+              syncTxFixedCheckbox();
+            }
+            if ($('tx-auto-cat-hint')) {
+              const pct = Math.round((sug.confidence || 0) * 100);
+              $('tx-auto-cat-hint').textContent = 'Sugestão IA local (' + pct + '%): ' + sug.categoryName;
+              $('tx-auto-cat-hint').hidden = false;
+            }
+          }
+        } catch (_) {}
+      }, 280);
     });
 
     document.querySelectorAll('[data-tx-date-quick]').forEach(function (btn) {
@@ -4934,14 +5115,20 @@
         return;
       }
 
+      const isPdf = files.some(function (f) { return (f.name || '').toLowerCase().endsWith('.pdf'); });
       const form = new FormData();
-      for (let i = 0; i < files.length; i++) {
-        form.append('file', files[i]);
+      if (isPdf) {
+        form.append('file', files[0]);
+      } else {
+        for (let i = 0; i < files.length; i++) {
+          form.append('file', files[i]);
+        }
       }
       form.append('sourceMode', $('import-source-mode').value);
 
       try {
-        const res = await api('/api/import/preview', { method: 'POST', body: form });
+        const endpoint = isPdf ? '/api/agent/parse-statement' : '/api/import/preview';
+        const res = await api(endpoint, { method: 'POST', body: form });
         res.items = res.items.map(function (it) {
           return Object.assign({}, it, { selected: !it.isDuplicate && !it.isBillPayment });
         });
@@ -5483,6 +5670,63 @@
       openAiConfigModal();
     });
 
+    if ($('btn-fab-coach')) {
+      $('btn-fab-coach').addEventListener('click', openCoachDrawer);
+    }
+    if ($('btn-coach-drawer-close')) {
+      $('btn-coach-drawer-close').addEventListener('click', closeCoachDrawer);
+    }
+    if ($('coach-drawer-backdrop')) {
+      $('coach-drawer-backdrop').addEventListener('click', closeCoachDrawer);
+    }
+    if ($('btn-coach-drawer-expand')) {
+      $('btn-coach-drawer-expand').addEventListener('click', function () {
+        closeCoachDrawer();
+        switchView('advisor');
+      });
+    }
+
+    if ($('btn-ai-list-models')) {
+      $('btn-ai-list-models').addEventListener('click', async function () {
+        const btn = $('btn-ai-list-models');
+        const provider = $('ai-provider').value || 'offline';
+        if (provider === 'offline') return;
+        setAiConfigError('');
+        btn.disabled = true;
+        btn.textContent = 'Buscando...';
+        try {
+          const res = await api('/api/agent/models', {
+            method: 'POST',
+            silent: true,
+            body: JSON.stringify({
+              provider: provider,
+              apiKey: $('ai-apikey').value.trim(),
+              baseUrl: $('ai-baseurl').value.trim(),
+              keepExistingApiKey: true
+            })
+          });
+          const dl = $('ai-model-list');
+          dl.innerHTML = '';
+          (res.models || []).forEach(function (m) {
+            const opt = document.createElement('option');
+            opt.value = m;
+            dl.appendChild(opt);
+          });
+          if (res.models && res.models.length > 0) {
+            showToast(res.models.length + ' modelo(s) encontrado(s). Abra o campo Modelo para escolher.');
+            if (!$('ai-model').value.trim()) $('ai-model').value = res.models[0];
+          } else {
+            showToast('Nenhum modelo listado pelo provedor.', 'warning');
+          }
+        } catch (err) {
+          setAiConfigError(err.message);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Buscar modelos';
+        }
+      });
+    }
+
     $('btn-bot-reset').addEventListener('click', async function () {
       if (botBusy) return;
       try {
@@ -5512,6 +5756,7 @@
       const provider = $('ai-provider').value || 'offline';
       const btnSave = $('btn-ai-save');
       const btnTest = $('btn-ai-test-save');
+      setAiConfigError('');
       btnSave.disabled = true;
       btnTest.disabled = true;
       try {
@@ -5524,7 +5769,8 @@
             baseUrl: $('ai-baseurl').value.trim(),
             systemInstructions: $('ai-instructions').value.trim(),
             keepExistingApiKey: true,
-            testConnection: testConn && provider !== 'offline'
+            testConnection: testConn && provider !== 'offline',
+            persistHistory: $('ai-persist-history') ? $('ai-persist-history').checked : true
           })
         });
         aiAgentConfig = saved;
@@ -5534,6 +5780,7 @@
           ? 'Velo Coach IA configurado com ' + saved.providerLabel + '!'
           : 'Velo Coach definido para modo Offline.');
       } catch (err) {
+        setAiConfigError(err.message);
         showToast(err.message, 'error');
       } finally {
         btnSave.disabled = false;

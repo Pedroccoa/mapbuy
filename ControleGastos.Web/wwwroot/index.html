@@ -592,15 +592,15 @@
                   <span class="import-step-num">1</span>
                   <div>
                     <div class="import-step-title">Escolha ou arraste o arquivo do banco</div>
-                    <div class="import-step-sub">Aceita arquivos OFX, QFX ou CSV — você pode enviar vários de uma vez.</div>
+                    <div class="import-step-sub">Aceita OFX, QFX, CSV ou PDF (leitura de PDF via Gemini IA).</div>
                   </div>
                 </div>
 
                 <div id="import-dropzone" class="import-dropzone" tabindex="0" role="button" aria-label="Escolher ou arrastar arquivo do banco">
                   <svg viewBox="0 0 24 24" class="icon-svg icon-xl" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
                   <div class="import-drop-title">Arraste o extrato ou fatura aqui, ou clique para escolher</div>
-                  <div class="import-drop-sub">Arquivos .OFX, .QFX ou .CSV exportados do aplicativo ou site do seu banco</div>
-                  <input type="file" id="import-file" class="sr-only-file" accept=".ofx,.qfx,.csv,text/csv" multiple />
+                  <div class="import-drop-sub">Arquivos .OFX, .QFX, .CSV ou .PDF exportados do aplicativo ou site do seu banco</div>
+                  <input type="file" id="import-file" class="sr-only-file" accept=".ofx,.qfx,.csv,.pdf,text/csv,application/pdf" multiple />
                 </div>
 
                 <div id="import-files-bar" class="import-files-bar" hidden>
@@ -894,7 +894,8 @@
               <div id="advisor-action-plan" class="insights-list mt-14"></div>
             </div>
 
-            <div class="card bot-card">
+            <div id="bot-card-home">
+            <div id="velo-bot-card" class="card bot-card">
               <div class="card-header bot-card-header">
                 <div>
                   <div class="bot-title-row">
@@ -919,6 +920,18 @@
                 <button type="submit" id="btn-bot-send" class="btn btn-primary">Enviar</button>
               </form>
             </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Assinaturas &amp; Recorrências Detectadas</h2>
+                <p class="card-subtitle">Despesas fixas ou repetidas nos últimos 6 meses (excluindo compras parceladas)</p>
+              </div>
+              <div id="subscriptions-summary" class="subs-summary-pills"></div>
+            </div>
+            <div id="subscriptions-list"></div>
           </div>
 
           <div class="card">
@@ -1466,8 +1479,12 @@
           </div>
 
           <div class="form-group" id="ai-model-group">
-            <label for="ai-model">Modelo</label>
-            <input type="text" id="ai-model" class="input" maxlength="100" placeholder="Ex: gemini-3.5-flash-lite" />
+            <div class="ai-label-row">
+              <label for="ai-model">Modelo</label>
+              <button type="button" id="btn-ai-list-models" class="ai-link-btn">Buscar modelos</button>
+            </div>
+            <input type="text" id="ai-model" class="input" list="ai-model-list" maxlength="100" placeholder="Ex: gemini-3.5-flash-lite" />
+            <datalist id="ai-model-list"></datalist>
           </div>
 
           <div class="form-group" id="ai-baseurl-group">
@@ -1487,7 +1504,15 @@
           </div>
 
           <div class="form-group full">
+            <label class="ai-checkbox-row">
+              <input type="checkbox" id="ai-persist-history" checked />
+              <span>Salvar histórico da conversa criptografado no cofre (mantém ao recarregar/reabrir)</span>
+            </label>
+          </div>
+
+          <div class="form-group full">
             <p id="ai-privacy-note" class="ai-privacy-note"></p>
+            <div id="ai-config-error" class="ai-config-error" hidden role="alert"></div>
           </div>
         </div>
         <div class="modal-footer ai-modal-footer">
@@ -1501,6 +1526,24 @@
       </form>
     </div>
   </div>
+
+  <!-- BOTÃO FLUTUANTE E DRAWER RÁPIDO: VELO COACH IA -->
+  <button type="button" id="btn-fab-coach" class="coach-fab" hidden aria-label="Abrir Velo Coach IA" title="Abrir Velo Coach IA (Ctrl+K)">
+    <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
+    <span>Coach IA</span>
+  </button>
+
+  <div id="coach-drawer-backdrop" class="coach-drawer-backdrop" hidden></div>
+  <aside id="coach-drawer" class="coach-drawer" hidden aria-label="Chat rápido Velo Coach IA">
+    <div class="coach-drawer-top">
+      <strong>Chat rápido — Velo Coach IA</strong>
+      <div class="coach-drawer-top-actions">
+        <button type="button" id="btn-coach-drawer-expand" class="btn btn-secondary btn-sm">Abrir tela cheia</button>
+        <button type="button" id="btn-coach-drawer-close" class="modal-close" aria-label="Fechar">×</button>
+      </div>
+    </div>
+    <div id="coach-drawer-body" class="coach-drawer-body"></div>
+  </aside>
 
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 </body>

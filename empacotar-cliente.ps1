@@ -67,7 +67,13 @@ $readmeText = @"
    - Voce tambem pode exportar backups (.enc), planilhas (CSV) e
      relatorios em PDF (Imprimir / PDF) pela barra lateral.
 
-4. COMO FECHAR
+4. VELO COACH IA (OPCIONAL)
+   - Na aba Previsao & Assistente, clique em "Configurar IA" para
+     conectar Google Gemini, OpenAI ou Ollama (100% local).
+   - Sem configurar, o assistente continua funcionando 100% offline.
+   - Sua chave de API fica criptografada dentro do data\vault.enc.
+
+5. COMO FECHAR
    - Quando terminar de usar, feche a aba do navegador e feche a
      janela do terminal do Velo.
 ============================================================

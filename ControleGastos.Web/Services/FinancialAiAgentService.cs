@@ -76,7 +76,8 @@ public sealed class FinancialAiAgentService
             MaskSecret(apiKey),
             model,
             baseUrl,
-            instructions);
+            instructions,
+            cfg?.PersistHistory ?? true);
     }
 
     public static AiAgentConfigModel NormalizeAndValidateConfig(AiAgentConfigModel? existing, AiAgentConfigInput input)
@@ -126,7 +127,9 @@ public sealed class FinancialAiAgentService
                 ApiKey = "",
                 Model = "",
                 BaseUrl = "",
-                SystemInstructions = instructions
+                SystemInstructions = instructions,
+                PersistHistory = input.PersistHistory,
+                SavedHistory = input.PersistHistory ? (existing?.SavedHistory ?? []) : []
             };
         }
 
@@ -141,7 +144,9 @@ public sealed class FinancialAiAgentService
             ApiKey = rawProvider == ProviderOllama ? "" : apiKey,
             Model = model,
             BaseUrl = baseUrl,
-            SystemInstructions = instructions
+            SystemInstructions = instructions,
+            PersistHistory = input.PersistHistory,
+            SavedHistory = input.PersistHistory ? (existing?.SavedHistory ?? []) : []
         };
     }
 
@@ -170,6 +175,256 @@ public sealed class FinancialAiAgentService
             _history.Clear();
             _pendingActions.Clear();
         }
+    }
+
+    public void HydrateHistoryFromVault(VaultState state)
+    {
+        if (state.AiAgent?.PersistHistory != true || state.AiAgent.SavedHistory is not { Count: > 0 }) return;
+        lock (_sync)
+        {
+            if (_history.Count > 0) return;
+            foreach (AgentHistoryMessageDto msg in state.AiAgent.SavedHistory.TakeLast(MaxHistoryItems))
+            {
+                _history.Add(msg);
+            }
+        }
+    }
+
+    public List<AgentHistoryMessageDto> ExportHistoryForVault()
+    {
+        lock (_sync)
+        {
+            return _history
+                .TakeLast(20)
+                .Select(m => m with { ProposedActions = null })
+                .ToList();
+        }
+    }
+
+    public async Task<List<string>> ListModelsAsync(AiAgentConfigModel cfg, CancellationToken ct = default)
+    {
+        AiAgentStatusDto status = BuildStatus(cfg);
+        if (status.Provider == ProviderOffline) return [];
+
+        if (status.Provider == ProviderGemini)
+        {
+            if (string.IsNullOrWhiteSpace(cfg.ApiKey))
+                throw new ArgumentException("Informe a API Key do Gemini para listar os modelos.");
+            string url = $"{status.BaseUrl.TrimEnd('/')}/models?pageSize=100";
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.Add("x-goog-api-key", cfg.ApiKey.Trim());
+            using HttpResponseMessage resp = await _http.SendAsync(req, ct);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            if (!resp.IsSuccessStatusCode)
+                throw new InvalidOperationException($"Gemini retornou HTTP {(int)resp.StatusCode}: {ExtractErrorMessage(body)}");
+
+            var list = new List<string>();
+            using JsonDocument doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("models", out JsonElement modelsEl) && modelsEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement m in modelsEl.EnumerateArray())
+                {
+                    string name = GetString(m, "name", "");
+                    if (name.StartsWith("models/", StringComparison.OrdinalIgnoreCase)) name = name["models/".Length..];
+                    bool supportsGen = false;
+                    if (m.TryGetProperty("supportedGenerationMethods", out JsonElement meth) && meth.ValueKind == JsonValueKind.Array)
+                    {
+                        supportsGen = meth.EnumerateArray().Any(x => string.Equals(x.GetString(), "generateContent", StringComparison.OrdinalIgnoreCase));
+                    }
+                    if (!string.IsNullOrEmpty(name) && supportsGen && name.Contains("gemini", StringComparison.OrdinalIgnoreCase))
+                    {
+                        list.Add(name);
+                    }
+                }
+            }
+            return list.Distinct(StringComparer.OrdinalIgnoreCase).OrderByDescending(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        if (status.Provider == ProviderOpenAi)
+        {
+            if (string.IsNullOrWhiteSpace(cfg.ApiKey))
+                throw new ArgumentException("Informe a API Key da OpenAI para listar os modelos.");
+            string url = $"{status.BaseUrl.TrimEnd('/')}/models";
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cfg.ApiKey.Trim());
+            using HttpResponseMessage resp = await _http.SendAsync(req, ct);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            if (!resp.IsSuccessStatusCode)
+                throw new InvalidOperationException($"OpenAI retornou HTTP {(int)resp.StatusCode}: {ExtractErrorMessage(body)}");
+
+            var list = new List<string>();
+            using JsonDocument doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("data", out JsonElement dataEl) && dataEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement m in dataEl.EnumerateArray())
+                {
+                    string id = GetString(m, "id", "");
+                    if (id.StartsWith("gpt-", StringComparison.OrdinalIgnoreCase)
+                        || id.StartsWith("o1", StringComparison.OrdinalIgnoreCase)
+                        || id.StartsWith("o3", StringComparison.OrdinalIgnoreCase)
+                        || id.StartsWith("o4", StringComparison.OrdinalIgnoreCase)
+                        || id.StartsWith("chatgpt-", StringComparison.OrdinalIgnoreCase))
+                    {
+                        list.Add(id);
+                    }
+                }
+            }
+            return list.Distinct(StringComparer.OrdinalIgnoreCase).OrderByDescending(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        if (status.Provider == ProviderOllama)
+        {
+            string url = $"{status.BaseUrl.TrimEnd('/')}/api/tags";
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            using HttpResponseMessage resp = await _http.SendAsync(req, ct);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            if (!resp.IsSuccessStatusCode)
+                throw new InvalidOperationException($"Ollama retornou HTTP {(int)resp.StatusCode}: {ExtractErrorMessage(body)}");
+
+            var list = new List<string>();
+            using JsonDocument doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("models", out JsonElement modelsEl) && modelsEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement m in modelsEl.EnumerateArray())
+                {
+                    string name = GetString(m, "name", "");
+                    if (!string.IsNullOrEmpty(name)) list.Add(name);
+                }
+            }
+            return list.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        return [];
+    }
+
+    public async Task<ImportPreviewResponseDto> ParseStatementPdfAsync(
+        VaultState state,
+        byte[] fileBytes,
+        string fileName,
+        string sourceMode,
+        CancellationToken ct = default)
+    {
+        AiAgentConfigModel cfg = state.AiAgent ?? new AiAgentConfigModel();
+        AiAgentStatusDto status = BuildStatus(cfg);
+        if (!status.IsConfigured || status.Provider != ProviderGemini)
+        {
+            throw new InvalidOperationException("A importação automática de PDF usa a leitura nativa do Google Gemini. Configure o Gemini em 'Configurar IA' ou exporte o arquivo em OFX/CSV pelo app do banco.");
+        }
+
+        string cleanModel = status.Model.StartsWith("models/", StringComparison.OrdinalIgnoreCase)
+            ? status.Model["models/".Length..]
+            : status.Model;
+        string url = $"{status.BaseUrl.TrimEnd('/')}/models/{Uri.EscapeDataString(cleanModel)}:generateContent";
+
+        string prompt = """
+            Extraia todas as transações financeiras deste extrato ou fatura bancária brasileira em PDF.
+            Responda APENAS com JSON válido neste formato:
+            {
+              "bank": "Nome do banco/emissor (ex: Nubank, Itaú)",
+              "isCreditCard": true,
+              "transactions": [
+                {
+                  "date": "YYYY-MM-DD",
+                  "description": "Descrição limpa da compra ou lançamento",
+                  "amount": 123.45,
+                  "type": "expense | income"
+                }
+              ]
+            }
+            Regras:
+            - Ignore saldos anteriores, totais, cabeçalhos, limites e juros futuros informativos.
+            - Use amount sempre positivo; diferencie saída ('expense') e entrada/estorno/crédito ('income') no campo type.
+            - Preserve sufixos de parcela como '2/10' ou 'Parcela 2/10' na descrição quando existirem.
+            """;
+
+        var payload = new
+        {
+            contents = new[]
+            {
+                new
+                {
+                    role = "user",
+                    parts = new object[]
+                    {
+                        new { text = prompt },
+                        new { inlineData = new { mimeType = "application/pdf", data = Convert.ToBase64String(fileBytes) } }
+                    }
+                }
+            },
+            generationConfig = new { temperature = 0.1, responseMimeType = "application/json" }
+        };
+
+        using var req = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(payload) };
+        req.Headers.Add("x-goog-api-key", cfg.ApiKey.Trim());
+        using HttpResponseMessage resp = await _http.SendAsync(req, ct);
+        string body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException($"Gemini retornou HTTP {(int)resp.StatusCode} ao ler PDF: {ExtractErrorMessage(body)}");
+        }
+
+        string text = "";
+        using (JsonDocument outer = JsonDocument.Parse(body))
+        {
+            if (outer.RootElement.TryGetProperty("candidates", out JsonElement cands) && cands.GetArrayLength() > 0)
+            {
+                text = cands[0].GetProperty("content").GetProperty("parts")[0].GetProperty("text").GetString() ?? "";
+            }
+        }
+
+        string bank = "PDF via IA";
+        bool isCard = sourceMode == "card";
+        var rawItems = new List<RawImportedTransaction>();
+
+        int start = text.IndexOf('{');
+        int end = text.LastIndexOf('}');
+        if (start >= 0 && end > start)
+        {
+            using JsonDocument parsed = JsonDocument.Parse(text[start..(end + 1)]);
+            JsonElement root = parsed.RootElement;
+            string b = GetString(root, "bank", "").Trim();
+            if (!string.IsNullOrEmpty(b)) bank = $"{b} (PDF IA)";
+            if (sourceMode == "auto") isCard = GetBool(root, "isCreditCard", false);
+
+            if (root.TryGetProperty("transactions", out JsonElement txsEl) && txsEl.ValueKind == JsonValueKind.Array)
+            {
+                int idx = 0;
+                foreach (JsonElement t in txsEl.EnumerateArray())
+                {
+                    idx++;
+                    string dStr = GetString(t, "date", "");
+                    string desc = GetString(t, "description", "").Trim();
+                    decimal amt = Math.Abs(FinanceEngine.RoundCents(GetDecimal(t, "amount")));
+                    string tType = GetString(t, "type", "expense").ToLowerInvariant();
+                    if (amt <= 0m || string.IsNullOrEmpty(desc)) continue;
+                    if (!DateOnly.TryParseExact(dStr, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly parsedDate)) continue;
+
+                    decimal signed = tType == "income" ? amt : -amt;
+                    string extId = $"pdf_{fileName.GetHashCode(StringComparison.OrdinalIgnoreCase):X8}_{dStr}_{idx}_{amt.ToString(CultureInfo.InvariantCulture)}";
+                    rawItems.Add(new RawImportedTransaction(extId, parsedDate, desc, signed, isCard));
+                }
+            }
+        }
+
+        string effectiveMode = sourceMode == "auto" ? (isCard ? "card" : "account") : sourceMode;
+        List<ImportPreviewItemDto> items = BankStatementImporter.BuildPreviewItems(rawItems, state, effectiveMode);
+
+        // Enriquecer itens sem regra explícita com o classificador local ML
+        for (int i = 0; i < items.Count; i++)
+        {
+            ImportPreviewItemDto it = items[i];
+            if (string.IsNullOrEmpty(it.MatchedRule))
+            {
+                CategorySuggestionDto sug = SmartCategorizerService.Suggest(state, it.Description, it.Type);
+                if (!string.IsNullOrEmpty(sug.CategoryId) && sug.Confidence >= 0.55)
+                {
+                    items[i] = it with { CategoryId = sug.CategoryId!, Nature = sug.Nature ?? it.Nature, MatchedRule = $"IA local ({sug.Confidence:P0})" };
+                }
+            }
+        }
+
+        int newCount = items.Count(i => !i.IsDuplicate);
+        return new ImportPreviewResponseDto("PDF (IA)", bank, isCard, items.Count, newCount, items.Count - newCount, items);
     }
 
     public List<AgentHistoryMessageDto> GetHistory()
@@ -318,6 +573,11 @@ public sealed class FinancialAiAgentService
         return action.Type switch
         {
             "add_transaction" => ApplyAddTransaction(state, action.ParamsJson, action.MonthKey),
+            "update_transaction" => ApplyUpdateTransaction(state, action.ParamsJson),
+            "delete_transaction" => ApplyDeleteTransaction(state, action.ParamsJson),
+            "pay_card_invoice" => ApplyPayCardInvoice(state, action.ParamsJson, action.MonthKey),
+            "pay_loan_installment" => ApplyPayLoanInstallment(state, action.ParamsJson, action.MonthKey),
+            "project_missing_installments" => ApplyProjectMissingInstallments(state, action.ParamsJson),
             "create_goal" => ApplyCreateGoal(state, action.ParamsJson),
             "contribute_goal" => ApplyContributeGoal(state, action.ParamsJson, action.MonthKey),
             "contribute_emergency_fund" => ApplyContributeEmergencyFund(state, action.ParamsJson, action.MonthKey),
@@ -550,7 +810,7 @@ public sealed class FinancialAiAgentService
         sb.AppendLine("  \"suggestedFollowUps\": [\"Até 4 perguntas ou comandos curtos de continuação\"],");
         sb.AppendLine("  \"actions\": [");
         sb.AppendLine("    {");
-        sb.AppendLine("      \"type\": \"add_transaction | create_goal | contribute_goal | contribute_emergency_fund | set_category_limit | create_rule | update_budget_rule | update_profile\",");
+        sb.AppendLine("      \"type\": \"add_transaction | update_transaction | delete_transaction | pay_card_invoice | pay_loan_installment | project_missing_installments | create_goal | contribute_goal | contribute_emergency_fund | set_category_limit | create_rule | update_budget_rule | update_profile\",");
         sb.AppendLine("      \"title\": \"Título curto (ex: Lançar almoço)\",");
         sb.AppendLine("      \"summary\": \"Resumo humano em 1 frase\",");
         sb.AppendLine("      \"params\": { ... }");
@@ -560,6 +820,11 @@ public sealed class FinancialAiAgentService
         sb.AppendLine();
         sb.AppendLine("Parâmetros por tipo de ação:");
         sb.AppendLine($"- add_transaction: {{ type: 'expense'|'income', description, amount (number), date ('YYYY-MM-DD', padrão '{today}'), categoryId (ou categoryName), nature: 'fixa'|'variavel', paymentMethod: 'pix'|'debito'|'dinheiro'|'credito', cardId (ou cardName, obrigatório se credito), installments (int >=1, padrão 1), notes (opcional) }}");
+        sb.AppendLine("- update_transaction: { transactionId (ou description para localizar), newDescription (opcional), amount (opcional), date (opcional), categoryId (ou categoryName, opcional), nature (opcional), notes (opcional) }");
+        sb.AppendLine("- delete_transaction: { transactionId (ou description para localizar), scope: 'single'|'group' (padrão 'single') }");
+        sb.AppendLine("- pay_card_invoice: { cardId (ou cardName), month ('YYYY-MM', padrão mês selecionado), paid (bool, padrão true) }");
+        sb.AppendLine("- pay_loan_installment: { loanId (ou loanName), createTransaction (bool, padrão true), month ('YYYY-MM', opcional) }");
+        sb.AppendLine("- project_missing_installments: { groupKey (opcional — omita para projetar todas as faltantes) }");
         sb.AppendLine("- create_goal: { name, targetAmount, currentAmount (padrão 0), monthlyPlanned (padrão 0), deadline ('YYYY-MM-DD' opcional) }");
         sb.AppendLine("- contribute_goal: { goalId (ou goalName), amount, createTransaction (bool, padrão true) }");
         sb.AppendLine("- contribute_emergency_fund: { amount, createTransaction (bool, padrão true) }");
@@ -633,7 +898,11 @@ public sealed class FinancialAiAgentService
 
         if (missing.Count > 0)
         {
-            sb.AppendLine($"Parcelas faltantes detectadas: {missing.Sum(m => m.MissingNumbers.Count)} parcela(s) em {missing.Count} compra(s).");
+            sb.AppendLine($"Parcelas faltantes detectadas: {missing.Sum(m => m.MissingNumbers.Count)} parcela(s) em {missing.Count} compra(s):");
+            foreach (MissingInstallmentProposalDto mp in missing.Take(5))
+            {
+                sb.AppendLine($"  - groupKey={mp.GroupKey} | {mp.Description} ({mp.CardName}): faltam {string.Join(',', mp.MissingNumbers)} de {mp.InstallmentTotal}");
+            }
         }
 
         if (loans.ActiveCount > 0)
@@ -641,7 +910,7 @@ public sealed class FinancialAiAgentService
             sb.AppendLine($"Empréstimos ativos ({loans.ActiveCount}): parcela mensal total={Fmt(loans.TotalMonthlyBurden)} (consignado={Fmt(loans.PayrollMonthlyBurden)}, comum={Fmt(loans.OtherMonthlyBurden)}), saldo devedor={Fmt(loans.TotalRemainingDebt)}, estratégia={loans.RecommendedStrategy}");
             foreach (LoanSummaryDto l in loans.Items.Where(x => !x.Completed))
             {
-                sb.AppendLine($"  - {l.Loan.Name} ({l.Loan.Lender}): {Fmt(l.Loan.MonthlyInstallment)}/mês, restam {l.RemainingInstallments}/{l.Loan.TotalInstallments}, saldo={Fmt(l.RemainingTotal)}, juros={l.Loan.MonthlyInterestRatePct:N2}% a.m., {(l.Loan.DeductFromSalary ? "consignado" : "comum")}");
+                sb.AppendLine($"  - {l.Loan.Id} | {l.Loan.Name} ({l.Loan.Lender}): {Fmt(l.Loan.MonthlyInstallment)}/mês, restam {l.RemainingInstallments}/{l.Loan.TotalInstallments}, saldo={Fmt(l.RemainingTotal)}, juros={l.Loan.MonthlyInterestRatePct:N2}% a.m., {(l.Loan.DeductFromSalary ? "consignado" : "comum")}");
             }
         }
 
@@ -665,13 +934,13 @@ public sealed class FinancialAiAgentService
         {
             var catNames = state.Categories.ToDictionary(c => c.Id, c => c.Name, StringComparer.Ordinal);
             var cardNames = state.Cards.ToDictionary(c => c.Id, c => c.Name, StringComparer.Ordinal);
-            sb.AppendLine($"Últimos lançamentos de {mKey} (máx 35):");
+            sb.AppendLine($"Últimos lançamentos de {mKey} (máx 35, id | data | tipo | desc | valor | cat | meio):");
             foreach (TransactionModel tx in monthTxs)
             {
                 string catName = catNames.GetValueOrDefault(tx.CategoryId, tx.CategoryId);
                 string cardTag = tx.CardId is not null ? $"/{cardNames.GetValueOrDefault(tx.CardId, tx.CardId)}" : "";
                 string instTag = tx.InstallmentTotal > 1 ? $" ({tx.InstallmentNumber}/{tx.InstallmentTotal})" : "";
-                sb.AppendLine($"  - {tx.Date} | {(tx.Type == "income" ? "REC" : "DESP")} | {tx.Description}{instTag} | {Fmt(tx.Amount)} | {catName} | {tx.PaymentMethod}{cardTag}");
+                sb.AppendLine($"  - {tx.Id} | {tx.Date} | {(tx.Type == "income" ? "REC" : "DESP")} | {tx.Description}{instTag} | {Fmt(tx.Amount)} | {catName} | {tx.PaymentMethod}{cardTag}");
             }
         }
 
@@ -722,6 +991,77 @@ public sealed class FinancialAiAgentService
                     }
                     if (string.IsNullOrEmpty(title)) title = txType == "income" ? "Lançar receita" : "Lançar despesa";
                     if (string.IsNullOrEmpty(summary)) summary = $"{details["Tipo"]} de {details["Valor"]} em {catName} ({desc}).";
+                    break;
+                }
+                case "update_transaction":
+                {
+                    TransactionModel? tx = ResolveTransaction(state, raw.Params, monthKey);
+                    if (tx is null) return false;
+                    string newDesc = GetString(raw.Params, "newDescription", tx.Description).Trim();
+                    decimal newAmt = GetDecimal(raw.Params, "amount", tx.Amount);
+                    string newDate = GetString(raw.Params, "date", tx.Date).Trim();
+                    details["Original"] = $"{tx.Description} ({Fmt(tx.Amount)})";
+                    if (newDesc != tx.Description) details["Nova descrição"] = newDesc;
+                    if (newAmt != tx.Amount && newAmt > 0m) details["Novo valor"] = Fmt(newAmt);
+                    if (newDate != tx.Date) details["Nova data"] = newDate;
+                    if (raw.Params.TryGetProperty("categoryId", out _) || raw.Params.TryGetProperty("categoryName", out _))
+                    {
+                        string cid = ResolveCategoryId(state, raw.Params, tx.Type);
+                        details["Nova categoria"] = state.Categories.FirstOrDefault(c => c.Id == cid)?.Name ?? cid;
+                    }
+                    if (string.IsNullOrEmpty(title)) title = $"Editar: {tx.Description}";
+                    if (string.IsNullOrEmpty(summary)) summary = $"Atualizar lançamento \"{tx.Description}\" ({Fmt(tx.Amount)} → {Fmt(newAmt)}).";
+                    break;
+                }
+                case "delete_transaction":
+                {
+                    TransactionModel? tx = ResolveTransaction(state, raw.Params, monthKey);
+                    if (tx is null) return false;
+                    string scope = GetString(raw.Params, "scope", "single").ToLowerInvariant() == "group" ? "group" : "single";
+                    details["Lançamento"] = tx.Description;
+                    details["Valor"] = Fmt(tx.Amount);
+                    details["Data"] = tx.Date;
+                    if (scope == "group" && !string.IsNullOrEmpty(tx.InstallmentGroupId)) details["Escopo"] = "Todas as parcelas";
+                    if (string.IsNullOrEmpty(title)) title = $"Excluir: {tx.Description}";
+                    if (string.IsNullOrEmpty(summary)) summary = $"Remover \"{tx.Description}\" de {Fmt(tx.Amount)} ({tx.Date}).";
+                    break;
+                }
+                case "pay_card_invoice":
+                {
+                    string? cardId = ResolveCardId(state, raw.Params);
+                    CreditCardModel? card = state.Cards.FirstOrDefault(c => c.Id == cardId);
+                    if (card is null) return false;
+                    string mKey = FinanceEngine.NormalizeMonthKey(GetString(raw.Params, "month", monthKey));
+                    bool paid = GetBool(raw.Params, "paid", true);
+                    details["Cartão"] = card.Name;
+                    details["Fatura"] = FinanceEngine.FormatMonthLabel(mKey, true);
+                    details["Status"] = paid ? "Marcar como paga" : "Reabrir fatura";
+                    if (string.IsNullOrEmpty(title)) title = paid ? $"Pagar fatura {card.Name}" : $"Reabrir fatura {card.Name}";
+                    if (string.IsNullOrEmpty(summary)) summary = $"{details["Status"]} do {card.Name} ({details["Fatura"]}).";
+                    break;
+                }
+                case "pay_loan_installment":
+                {
+                    LoanModel? loan = ResolveLoan(state, raw.Params);
+                    if (loan is null || loan.PaidInstallments >= loan.TotalInstallments) return false;
+                    details["Empréstimo"] = loan.Name;
+                    details["Parcela"] = $"{loan.PaidInstallments + 1}/{loan.TotalInstallments} ({Fmt(loan.MonthlyInstallment)})";
+                    details["Criar lançamento"] = GetBool(raw.Params, "createTransaction", true) ? "Sim" : "Não";
+                    if (string.IsNullOrEmpty(title)) title = $"Pagar parcela: {loan.Name}";
+                    if (string.IsNullOrEmpty(summary)) summary = $"Registrar pagamento da parcela {loan.PaidInstallments + 1}/{loan.TotalInstallments} de {loan.Name}.";
+                    break;
+                }
+                case "project_missing_installments":
+                {
+                    List<MissingInstallmentProposalDto> missing = FinanceEngine.DetectMissingInstallments(state);
+                    string gk = GetString(raw.Params, "groupKey", "").Trim();
+                    int count = string.IsNullOrEmpty(gk)
+                        ? missing.Sum(m => m.MissingNumbers.Count)
+                        : missing.Where(m => m.GroupKey == gk).Sum(m => m.MissingNumbers.Count);
+                    if (count == 0) return false;
+                    details["Parcelas a projetar"] = count.ToString(CultureInfo.InvariantCulture);
+                    if (string.IsNullOrEmpty(title)) title = "Projetar parcelas faltantes";
+                    if (string.IsNullOrEmpty(summary)) summary = $"Criar {count} parcela(s) futura(s) faltante(s) detectada(s).";
                     break;
                 }
                 case "create_goal":
@@ -864,6 +1204,134 @@ public sealed class FinancialAiAgentService
         return records.Count > 1
             ? $"Lançamento \"{desc}\" salvo em {records.Count} parcelas ({Fmt(amount)} total)."
             : $"Lançamento \"{desc}\" de {Fmt(amount)} salvo com sucesso.";
+    }
+
+    private static string ApplyUpdateTransaction(VaultState state, string paramsJson)
+    {
+        using JsonDocument doc = JsonDocument.Parse(paramsJson);
+        JsonElement p = doc.RootElement;
+        TransactionModel tx = ResolveTransaction(state, p, null) ?? throw new KeyNotFoundException("Lançamento não encontrado.");
+        string newDesc = GetString(p, "newDescription", tx.Description).Trim();
+        if (!string.IsNullOrEmpty(newDesc) && newDesc.Length <= 120) tx.Description = newDesc;
+        decimal newAmt = GetDecimal(p, "amount", tx.Amount);
+        if (newAmt > 0m) tx.Amount = FinanceEngine.RoundCents(newAmt);
+        string newDate = GetString(p, "date", "").Trim();
+        if (!string.IsNullOrEmpty(newDate))
+        {
+            DateOnly d = FinanceEngine.ParseExactDate(newDate);
+            tx.Date = d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        }
+        if (p.TryGetProperty("categoryId", out _) || p.TryGetProperty("categoryName", out _))
+        {
+            string cid = ResolveCategoryId(state, p, tx.Type);
+            if (state.Categories.Any(c => c.Id == cid && c.Type == tx.Type)) tx.CategoryId = cid;
+        }
+        string nature = GetString(p, "nature", "").ToLowerInvariant();
+        if (nature is "fixa" or "variavel") tx.Nature = nature;
+        if (p.TryGetProperty("notes", out _)) tx.Notes = Truncate(GetString(p, "notes", "").Trim(), 240);
+        return $"Lançamento \"{tx.Description}\" atualizado ({Fmt(tx.Amount)}).";
+    }
+
+    private static string ApplyDeleteTransaction(VaultState state, string paramsJson)
+    {
+        using JsonDocument doc = JsonDocument.Parse(paramsJson);
+        JsonElement p = doc.RootElement;
+        TransactionModel tx = ResolveTransaction(state, p, null) ?? throw new KeyNotFoundException("Lançamento não encontrado.");
+        string scope = GetString(p, "scope", "single").ToLowerInvariant() == "group" ? "group" : "single";
+        if (scope == "group" && !string.IsNullOrEmpty(tx.InstallmentGroupId))
+        {
+            int removed = state.Transactions.RemoveAll(t => t.InstallmentGroupId == tx.InstallmentGroupId);
+            return $"Removidas {removed} parcela(s) de \"{tx.Description}\".";
+        }
+        state.Transactions.Remove(tx);
+        return $"Lançamento \"{tx.Description}\" ({Fmt(tx.Amount)}) excluído.";
+    }
+
+    private static string ApplyPayCardInvoice(VaultState state, string paramsJson, string monthKey)
+    {
+        using JsonDocument doc = JsonDocument.Parse(paramsJson);
+        JsonElement p = doc.RootElement;
+        string? cardId = ResolveCardId(state, p);
+        CreditCardModel card = state.Cards.FirstOrDefault(c => c.Id == cardId) ?? throw new KeyNotFoundException("Cartão não encontrado.");
+        string mKey = FinanceEngine.NormalizeMonthKey(GetString(p, "month", monthKey));
+        bool paid = GetBool(p, "paid", true);
+        string key = $"{card.Id}_{mKey}";
+        if (paid) state.PaidInvoices[key] = true;
+        else state.PaidInvoices.Remove(key);
+        return paid
+            ? $"Fatura do cartão {card.Name} ({FinanceEngine.FormatMonthLabel(mKey, true)}) marcada como paga."
+            : $"Fatura do cartão {card.Name} ({FinanceEngine.FormatMonthLabel(mKey, true)}) reaberta.";
+    }
+
+    private static string ApplyPayLoanInstallment(VaultState state, string paramsJson, string monthKey)
+    {
+        using JsonDocument doc = JsonDocument.Parse(paramsJson);
+        JsonElement p = doc.RootElement;
+        LoanModel loan = ResolveLoan(state, p) ?? throw new KeyNotFoundException("Empréstimo não encontrado.");
+        if (loan.PaidInstallments >= loan.TotalInstallments)
+            throw new InvalidOperationException("Este empréstimo já está 100% quitado.");
+        loan.PaidInstallments++;
+        bool createTx = GetBool(p, "createTransaction", true);
+        string mKey = FinanceEngine.NormalizeMonthKey(GetString(p, "month", monthKey));
+        if (createTx && loan.MonthlyInstallment > 0m)
+        {
+            AddContributionTx(state, loan.MonthlyInstallment, $"Parcela {loan.PaidInstallments}/{loan.TotalInstallments}: {loan.Name}", "cat_dividas", mKey);
+        }
+        return $"Parcela {loan.PaidInstallments}/{loan.TotalInstallments} de \"{loan.Name}\" registrada como paga.";
+    }
+
+    private static string ApplyProjectMissingInstallments(VaultState state, string paramsJson)
+    {
+        using JsonDocument doc = JsonDocument.Parse(paramsJson);
+        JsonElement p = doc.RootElement;
+        string? gk = GetString(p, "groupKey", "").Trim();
+        if (string.IsNullOrEmpty(gk)) gk = null;
+        int created = FinanceEngine.ProjectMissingInstallments(state, gk);
+        return created > 0
+            ? $"{created} parcela(s) futura(s) projetada(s) com sucesso."
+            : "Nenhuma parcela faltante encontrada para projetar.";
+    }
+
+    private static TransactionModel? ResolveTransaction(VaultState state, JsonElement p, string? preferMonth)
+    {
+        string rawId = GetString(p, "transactionId", "").Trim();
+        if (!string.IsNullOrEmpty(rawId))
+        {
+            TransactionModel? byId = state.Transactions.FirstOrDefault(t => t.Id == rawId);
+            if (byId is not null) return byId;
+        }
+        string rawDesc = GetString(p, "description", "").Trim();
+        if (!string.IsNullOrEmpty(rawDesc))
+        {
+            IEnumerable<TransactionModel> pool = state.Transactions
+                .OrderByDescending(t => t.Date, StringComparer.Ordinal);
+            if (!string.IsNullOrEmpty(preferMonth))
+            {
+                TransactionModel? inMonth = pool.FirstOrDefault(t =>
+                    t.BillingMonth == preferMonth && t.Description.Contains(rawDesc, StringComparison.OrdinalIgnoreCase));
+                if (inMonth is not null) return inMonth;
+            }
+            return pool.FirstOrDefault(t => t.Description.Contains(rawDesc, StringComparison.OrdinalIgnoreCase));
+        }
+        return null;
+    }
+
+    private static LoanModel? ResolveLoan(VaultState state, JsonElement p)
+    {
+        string rawId = GetString(p, "loanId", "").Trim();
+        if (!string.IsNullOrEmpty(rawId))
+        {
+            LoanModel? byId = state.Loans.FirstOrDefault(l => l.Id == rawId);
+            if (byId is not null) return byId;
+        }
+        string rawName = GetString(p, "loanName", "").Trim();
+        if (!string.IsNullOrEmpty(rawName))
+        {
+            return state.Loans.FirstOrDefault(l =>
+                l.Name.Equals(rawName, StringComparison.OrdinalIgnoreCase)
+                || l.Name.Contains(rawName, StringComparison.OrdinalIgnoreCase));
+        }
+        return null;
     }
 
     private static string ApplyCreateGoal(VaultState state, string paramsJson)

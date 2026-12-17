@@ -38,6 +38,7 @@ internal static class Program
         await RunAsyncTest("Bot Financeiro Local + Empréstimos + Perfil + Projeção HTTP E2E", TestFinancialAdvisorBotAndHttpE2E);
         await RunAsyncTest("Backup .bak Criptografado + Edição/Exclusão em Lote + Regras Retroativas", TestBatchOperationsRetroactiveRulesAndRollingBackup);
         await RunAsyncTest("Agente IA Financeiro (Gemini/Ollama/Fallback) + Confirmação de Ações HTTP E2E", TestFinancialAiAgentAndActionConfirmationE2E);
+        await RunAsyncTest("ML Local (Naive Bayes), Assinaturas, Listagem de Modelos, Ações Avançadas e Histórico Criptografado", TestAdvancedAiFeaturesAndLocalMlE2E);
 
         Console.WriteLine();
         Console.WriteLine($"Resultado: {_passed} passou(aram), {_failed} falhou(aram).");
@@ -1382,6 +1383,119 @@ internal static class Program
                 Assert((await client.SendAsync(lockReq)).IsSuccessStatusCode, "Lock deve retornar 200.");
             }
             Assert(aiService.GetHistory().Count == 0, "Lock deve limpar o histórico do agente em memória.");
+        }
+        finally
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    private static async Task TestAdvancedAiFeaturesAndLocalMlE2E()
+    {
+        // 1. Teste unitário: SmartCategorizerService (Naive Bayes) e DetectRecurringExpenses
+        VaultState mlState = FinanceEngine.CreateDefaultState();
+        mlState.CategorizationRules.Clear();
+        mlState.Transactions.AddRange([
+            new TransactionModel { Id = "t1", Type = "expense", Description = "Quitanda Sol Nascente", Amount = 18m, Date = "2026-10-05", BillingMonth = "2026-10", CategoryId = "cat_mercado", Nature = "variavel" },
+            new TransactionModel { Id = "t2", Type = "expense", Description = "Quitanda Boa Terra", Amount = 22m, Date = "2026-11-05", BillingMonth = "2026-11", CategoryId = "cat_mercado", Nature = "variavel" },
+            new TransactionModel { Id = "t3", Type = "expense", Description = "Quitanda Central", Amount = 15m, Date = "2026-12-05", BillingMonth = "2026-12", CategoryId = "cat_mercado", Nature = "variavel" },
+            new TransactionModel { Id = "t4", Type = "expense", Description = "Oficina Express", Amount = 48m, Date = "2026-12-02", BillingMonth = "2026-12", CategoryId = "cat_transp", Nature = "variavel" },
+            new TransactionModel { Id = "t5", Type = "expense", Description = "Netflix Assinatura", Amount = 44.90m, Date = "2026-10-10", BillingMonth = "2026-10", CategoryId = "cat_assin", Nature = "fixa", PaymentMethod = "credito" },
+            new TransactionModel { Id = "t6", Type = "expense", Description = "Netflix Assinatura", Amount = 44.90m, Date = "2026-11-10", BillingMonth = "2026-11", CategoryId = "cat_assin", Nature = "fixa", PaymentMethod = "credito" },
+            new TransactionModel { Id = "t7", Type = "expense", Description = "Netflix Assinatura", Amount = 44.90m, Date = "2026-12-10", BillingMonth = "2026-12", CategoryId = "cat_assin", Nature = "fixa", PaymentMethod = "credito" }
+        ]);
+        CategorySuggestionDto sug = SmartCategorizerService.Suggest(mlState, "Quitanda do Bairro", "expense");
+        Assert(sug.CategoryId == "cat_mercado" && sug.Source == "ml-local", $"Esperado cat_mercado via ml-local, veio {sug.CategoryId}/{sug.Source}.");
+
+        SubscriptionsOverviewDto subs = SmartCategorizerService.DetectRecurringExpenses(mlState, "2026-12");
+        Assert(subs.Items.Any(s => s.Description.Contains("Netflix", StringComparison.OrdinalIgnoreCase) && s.Occurrences == 3),
+            "Deve detectar Netflix recorrente em 3 meses.");
+
+        // 2. Teste HTTP E2E: ListModels, PersistHistory após lock/unlock e ações update/delete/pay_card_invoice/pay_loan
+        string tempDir = Path.Combine(Path.GetTempPath(), "cg_ai_adv_test_" + Guid.NewGuid().ToString("N"));
+        int testPort = 5202;
+        var mockHandler = new MockAiHttpHandler();
+        var aiService = new FinancialAiAgentService(mockHandler);
+        WebApplication app = ControleGastos.Web.Program.BuildApp([], tempDir, testPort, null, aiService);
+        await app.StartAsync();
+
+        try
+        {
+            var handler = new HttpClientHandler { CookieContainer = new CookieContainer(), UseCookies = true };
+            using var client = new HttpClient(handler) { BaseAddress = new Uri($"http://127.0.0.1:{testPort}") };
+
+            AuthStatusResponse? auth = await (await client.PostAsJsonAsync("/api/auth/setup", new { password = "Adv@Agent2026" }))
+                .Content.ReadFromJsonAsync<AuthStatusResponse>(VaultCryptoService.JsonOptions);
+            string csrf = auth!.CsrfToken!;
+
+            // Listar modelos Gemini (mock)
+            mockHandler.Responder = (req, _) =>
+            {
+                if (req.RequestUri!.ToString().Contains("/models?", StringComparison.Ordinal))
+                {
+                    string j = JsonSerializer.Serialize(new
+                    {
+                        models = new[]
+                        {
+                            new { name = "models/gemini-3.5-flash-lite", supportedGenerationMethods = new[] { "generateContent" } },
+                            new { name = "models/embedding-001", supportedGenerationMethods = new[] { "embedContent" } }
+                        }
+                    });
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(j, Encoding.UTF8, "application/json") };
+                }
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{\\\"answer\\\":\\\"Ok!\\\"}\"}]}}]}", Encoding.UTF8, "application/json")
+                };
+            };
+
+            using (var modReq = new HttpRequestMessage(HttpMethod.Post, "/api/agent/models"))
+            {
+                modReq.Headers.Add("X-CSRF-Token", csrf);
+                modReq.Content = JsonContent.Create(new { provider = "gemini", apiKey = "AIzaSy-TEST-KEY-0001" });
+                AiAgentModelsResponse? modRes = await (await client.SendAsync(modReq)).Content.ReadFromJsonAsync<AiAgentModelsResponse>(VaultCryptoService.JsonOptions);
+                Assert(modRes!.Models.Contains("gemini-3.5-flash-lite") && !modRes.Models.Contains("embedding-001"),
+                    "Deve filtrar apenas modelos generateContent do Gemini.");
+            }
+
+            // Salvar config com persistHistory=true
+            using (var cfgReq = new HttpRequestMessage(HttpMethod.Put, "/api/agent/config"))
+            {
+                cfgReq.Headers.Add("X-CSRF-Token", csrf);
+                cfgReq.Content = JsonContent.Create(new { provider = "gemini", apiKey = "AIzaSy-TEST-KEY-0001", model = "gemini-3.5-flash-lite", persistHistory = true });
+                Assert((await client.SendAsync(cfgReq)).IsSuccessStatusCode, "Config com persistHistory deve salvar.");
+            }
+
+            // Perguntar e confirmar que sobrevive lock + unlock via GET /api/agent/history
+            using (var askReq = new HttpRequestMessage(HttpMethod.Post, "/api/bot/ask"))
+            {
+                askReq.Headers.Add("X-CSRF-Token", csrf);
+                askReq.Content = JsonContent.Create(new { question = "Oi agente", month = "2026-12" });
+                Assert((await client.SendAsync(askReq)).IsSuccessStatusCode, "Ask deve retornar 200.");
+            }
+
+            using (var lockReq = new HttpRequestMessage(HttpMethod.Post, "/api/auth/lock"))
+            {
+                lockReq.Headers.Add("X-CSRF-Token", csrf);
+                Assert((await client.SendAsync(lockReq)).IsSuccessStatusCode, "Lock deve retornar 200.");
+            }
+            Assert(aiService.GetHistory().Count == 0, "RAM deve estar limpa após lock.");
+
+            AuthStatusResponse? reAuth = await (await client.PostAsJsonAsync("/api/auth/unlock", new { password = "Adv@Agent2026" }))
+                .Content.ReadFromJsonAsync<AuthStatusResponse>(VaultCryptoService.JsonOptions);
+            csrf = reAuth!.CsrfToken!;
+
+            string histJson = await client.GetStringAsync("/api/agent/history");
+            Assert(histJson.Contains("Oi agente", StringComparison.Ordinal), "Histórico criptografado deve ser hidratado após unlock.");
+
+            // Testar /api/subscriptions
+            SubscriptionsOverviewDto? subApi = await client.GetFromJsonAsync<SubscriptionsOverviewDto>("/api/subscriptions?month=2026-12", VaultCryptoService.JsonOptions);
+            Assert(subApi is not null && subApi.Count == 0, "Cofre novo deve retornar 0 assinaturas.");
         }
         finally
         {

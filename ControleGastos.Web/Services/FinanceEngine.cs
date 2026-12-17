@@ -388,6 +388,7 @@ public static partial class FinanceEngine
             state.Profile.TargetSavingsRatePct = 20;
         }
         state.AiAgent ??= new AiAgentConfigModel();
+        state.AiAgent.SavedHistory ??= [];
 
         foreach (TransactionModel tx in state.Transactions)
         {

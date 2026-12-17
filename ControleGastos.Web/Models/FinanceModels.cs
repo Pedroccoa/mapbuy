@@ -142,6 +142,8 @@ public sealed class AiAgentConfigModel
     public string Model { get; set; } = "";
     public string BaseUrl { get; set; } = "";
     public string SystemInstructions { get; set; } = "";
+    public bool PersistHistory { get; set; } = true;
+    public List<AgentHistoryMessageDto> SavedHistory { get; set; } = new();
 }
 
 // --- DTOs de Entrada (Requests) ---
@@ -257,8 +259,18 @@ public sealed record AiAgentConfigInput(
     string? BaseUrl = null,
     string? SystemInstructions = null,
     bool KeepExistingApiKey = true,
-    bool TestConnection = false
+    bool TestConnection = false,
+    bool PersistHistory = true
 );
+
+public sealed record AiAgentModelsRequest(
+    string Provider,
+    string? ApiKey = null,
+    string? BaseUrl = null,
+    bool KeepExistingApiKey = true
+);
+
+public sealed record CategorySuggestionRequest(string Description, string Type = "expense");
 
 // --- DTOs de Saída (Responses) ---
 
@@ -483,7 +495,38 @@ public sealed record AiAgentStatusDto(
     string ApiKeyMasked,
     string Model,
     string BaseUrl,
-    string SystemInstructions
+    string SystemInstructions,
+    bool PersistHistory = true
+);
+
+public sealed record AiAgentModelsResponse(string Provider, List<string> Models);
+
+public sealed record CategorySuggestionDto(
+    string? CategoryId,
+    string? CategoryName,
+    string? Nature,
+    double Confidence,
+    string Source
+);
+
+public sealed record RecurringExpenseDto(
+    string Key,
+    string Description,
+    string CategoryId,
+    string CategoryName,
+    decimal AverageAmount,
+    decimal LastAmount,
+    int Occurrences,
+    string LastMonth,
+    string PaymentMethod,
+    bool IsFixed
+);
+
+public sealed record SubscriptionsOverviewDto(
+    int Count,
+    decimal MonthlyTotal,
+    decimal AnnualTotal,
+    List<RecurringExpenseDto> Items
 );
 
 public sealed record AgentPendingActionDto(
