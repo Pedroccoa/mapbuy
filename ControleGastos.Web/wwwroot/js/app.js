@@ -1893,7 +1893,7 @@
 
     const tmSel = $('cq-target-month');
     populateBillingMonthOptions(tmSel, overview.monthKey, true, null);
-    if (tmSel) tmSel.value = overview.monthKey;
+    if (tmSel) tmSel.value = 'auto';
 
     enhanceNumberInputs(box);
     enhanceCustomSelects(box);
@@ -2421,6 +2421,13 @@
       }).join('');
     }
 
+    const impMonthSel = $('import-target-month');
+    if (impMonthSel) {
+      const prevImpMonth = impMonthSel.value || 'auto';
+      populateBillingMonthOptions(impMonthSel, overview ? overview.monthKey : selectedMonth, true, null);
+      impMonthSel.value = prevImpMonth || 'auto';
+    }
+
     renderSelectedImportFiles();
     syncImportModeUI();
     renderImportPreviewTable();
@@ -2468,11 +2475,26 @@
 
       const amtCls = it.type === 'income' ? 'positive-text' : 'negative-text';
       const sign = it.type === 'income' ? '+' : '-';
+      const chosenImpMonth = $('import-target-month') ? $('import-target-month').value : 'auto';
+      let displayBm = it.billingMonth;
+      if (it.type === 'expense') {
+        if (chosenImpMonth && chosenImpMonth !== 'auto') {
+          displayBm = chosenImpMonth;
+        } else if (!it.hasExplicitBillingMonth && $('import-target-card') && $('import-target-card').value && overview && overview.cards) {
+          const foundCard = overview.cards.find(function (cs) { return cs.card.id === $('import-target-card').value; });
+          if (foundCard && it.date && /^\d{4}-\d{2}-\d{2}$/.test(it.date)) {
+            const parts = it.date.split('-').map(Number);
+            const closeDay = Number(foundCard.card.closingDay || 8);
+            const baseM = parts[0] + '-' + String(parts[1]).padStart(2, '0');
+            displayBm = parts[2] > closeDay ? shiftMonthKey(baseM, 1) : baseM;
+          }
+        }
+      }
 
       return (
         '<tr>' +
           '<td><input type="checkbox" class="imp-check" data-imp-idx="' + idx + '"' + (it.selected ? ' checked' : '') + ' /></td>' +
-          '<td class="num"><div>' + escapeHtml(formatDateBR(it.date)) + '</div><div class="mini-list-sub">Fat. ' + escapeHtml(formatMonthShort(it.billingMonth)) + '</div></td>' +
+          '<td class="num"><div>' + escapeHtml(formatDateBR(it.date)) + '</div><div class="mini-list-sub">Fat. ' + escapeHtml(formatMonthShort(displayBm)) + '</div></td>' +
           '<td><strong>' + escapeHtml(it.description) + '</strong>' + parcelBadge + '</td>' +
           '<td><select class="select preview-cat-select" data-imp-cat="' + idx + '">' + catOptions + '</select></td>' +
           '<td>' + statusHtml + '</td>' +
@@ -5221,7 +5243,14 @@
       const arr = Array.from(fileList || []).filter(Boolean);
       if (arr.length === 0) return;
       pendingImportFiles = arr;
-      renderSelectedImportFiles();
+      const impMonthSel = $('import-target-month');
+    if (impMonthSel) {
+      const prevImpMonth = impMonthSel.value || 'auto';
+      populateBillingMonthOptions(impMonthSel, overview ? overview.monthKey : selectedMonth, true, null);
+      impMonthSel.value = prevImpMonth || 'auto';
+    }
+
+    renderSelectedImportFiles();
       runImportPreview();
     }
 
@@ -5279,7 +5308,38 @@
       });
     });
 
-    $('import-target-card').addEventListener('change', syncImportModeUI);
+    $('import-target-card').addEventListener('change', function () {
+      syncImportModeUI();
+      if (importPreviewData) renderImportPreviewTable();
+    });
+
+    if ($('import-target-month')) {
+      $('import-target-month').addEventListener('change', function () {
+        if (importPreviewData) renderImportPreviewTable();
+      });
+    }
+
+    if ($('btn-recalc-invoices')) {
+      $('btn-recalc-invoices').addEventListener('click', function () {
+        openConfirmModal(
+          'Separar faturas pelo fechamento',
+          'O Velo vai recalcular a fatura (mês) de todas as compras à vista no cartão conforme o dia de fechamento de cada cartão. Compras parceladas não serão alteradas. Continuar?',
+          async function () {
+            try {
+              const res = await api('/api/cards/recalculate-billing-months', { method: 'POST' });
+              if (res.updatedCount > 0) {
+                showToast(res.updatedCount + ' lançamento(s) movido(s) para a fatura correta!');
+                await refreshOverview();
+              } else {
+                showToast('Todas as compras à vista já estão nas faturas corretas pelo dia de fechamento.');
+              }
+            } catch (err) {
+              showToast(err.message, 'error');
+            }
+          }
+        );
+      });
+    }
 
     if ($('btn-import-new-card')) {
       $('btn-import-new-card').addEventListener('click', function () {
@@ -5323,8 +5383,17 @@
     $('btn-import-confirm').addEventListener('click', async function () {
       if (!importPreviewData) return;
       const targetCardId = $('import-target-card').value || null;
+      const targetImpMonth = $('import-target-month') ? $('import-target-month').value : 'auto';
       const selectedItems = importPreviewData.items.filter(function (it) { return it.selected; }).map(function (it) {
         const pay = (it.type === 'expense' && targetCardId) ? 'credito' : it.paymentMethod;
+        let resolvedBm = it.billingMonth;
+        if (pay === 'credito') {
+          if (targetImpMonth && targetImpMonth !== 'auto') {
+            resolvedBm = targetImpMonth;
+          } else {
+            resolvedBm = it.hasExplicitBillingMonth ? it.billingMonth : null;
+          }
+        }
         return {
           externalId: it.externalId,
           date: it.date,
@@ -5335,7 +5404,7 @@
           nature: it.nature,
           paymentMethod: pay,
           cardId: pay === 'credito' ? targetCardId : null,
-          billingMonth: it.billingMonth,
+          billingMonth: resolvedBm,
           installmentNumber: it.installmentNumber || 1,
           installmentTotal: it.installmentTotal || 1,
           installmentGroupId: it.installmentGroupId || null
@@ -5355,7 +5424,14 @@
         importPreviewData = null;
         pendingImportFiles = [];
         $('import-file').value = '';
-        renderSelectedImportFiles();
+        const impMonthSel = $('import-target-month');
+    if (impMonthSel) {
+      const prevImpMonth = impMonthSel.value || 'auto';
+      populateBillingMonthOptions(impMonthSel, overview ? overview.monthKey : selectedMonth, true, null);
+      impMonthSel.value = prevImpMonth || 'auto';
+    }
+
+    renderSelectedImportFiles();
         showToast(res.importedCount + ' lançamento(s) importado(s) com sucesso!' + (res.skippedCount > 0 ? ' (' + res.skippedCount + ' ignorado(s))' : ''));
         await refreshOverview();
       } catch (err) {

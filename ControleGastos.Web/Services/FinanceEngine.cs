@@ -104,6 +104,40 @@ public static partial class FinanceEngine
         return purchaseDate.Day > close ? AddMonths(baseMonth, 1) : baseMonth;
     }
 
+    public static (int UpdatedCount, int SkippedInstallmentsCount) RecalculateCardBillingMonths(VaultState state, string? cardId = null)
+    {
+        var cardMap = state.Cards.ToDictionary(c => c.Id, StringComparer.Ordinal);
+        int updated = 0;
+        int skippedInstallments = 0;
+
+        foreach (TransactionModel tx in state.Transactions)
+        {
+            if (tx.Type != "expense" || tx.PaymentMethod != "credito" || string.IsNullOrWhiteSpace(tx.CardId)) continue;
+            if (!string.IsNullOrWhiteSpace(cardId) && tx.CardId != cardId) continue;
+            if (!cardMap.TryGetValue(tx.CardId, out CreditCardModel? card)) continue;
+
+            if (tx.InstallmentTotal > 1)
+            {
+                skippedInstallments++;
+                continue;
+            }
+
+            if (!DateOnly.TryParseExact(tx.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly purchaseDate))
+            {
+                continue;
+            }
+
+            string expected = GetFirstBillingMonth(purchaseDate, card.ClosingDay);
+            if (!string.Equals(tx.BillingMonth, expected, StringComparison.Ordinal))
+            {
+                tx.BillingMonth = expected;
+                updated++;
+            }
+        }
+
+        return (updated, skippedInstallments);
+    }
+
     public static List<decimal> SplitInstallments(decimal totalAmount, int count)
     {
         if (totalAmount <= 0) throw new ArgumentException("O valor deve ser maior que zero.");

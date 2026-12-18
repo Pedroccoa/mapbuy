@@ -322,6 +322,7 @@ public sealed class FinancialAiAgentService
             {
               "bank": "Nome do banco/emissor (ex: Nubank, Itaú)",
               "isCreditCard": true,
+              "invoiceMonth": "YYYY-MM ou null (mês de fechamento/vencimento da fatura, se constar no PDF)",
               "transactions": [
                 {
                   "date": "YYYY-MM-DD",
@@ -385,6 +386,8 @@ public sealed class FinancialAiAgentService
             string b = GetString(root, "bank", "").Trim();
             if (!string.IsNullOrEmpty(b)) bank = $"{b} (PDF IA)";
             if (sourceMode == "auto") isCard = GetBool(root, "isCreditCard", false);
+            string rawInvMonth = GetString(root, "invoiceMonth", "").Trim();
+            string? invoiceMonth = isCard && FinanceEngine.TryParseMonthKey(rawInvMonth, out _, out _) ? rawInvMonth : null;
 
             if (root.TryGetProperty("transactions", out JsonElement txsEl) && txsEl.ValueKind == JsonValueKind.Array)
             {
@@ -401,7 +404,7 @@ public sealed class FinancialAiAgentService
 
                     decimal signed = tType == "income" ? amt : -amt;
                     string extId = $"pdf_{fileName.GetHashCode(StringComparison.OrdinalIgnoreCase):X8}_{dStr}_{idx}_{amt.ToString(CultureInfo.InvariantCulture)}";
-                    rawItems.Add(new RawImportedTransaction(extId, parsedDate, desc, signed, isCard));
+                    rawItems.Add(new RawImportedTransaction(extId, parsedDate, desc, signed, isCard, invoiceMonth));
                 }
             }
         }

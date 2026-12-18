@@ -1236,6 +1236,13 @@ public static class Program
             return Results.Ok(new { createdCount });
         });
 
+        app.MapPost("/api/cards/recalculate-billing-months", async (string? cardId, VaultRepository repo) =>
+        {
+            (int updatedCount, int skippedInstallmentsCount) = await repo.MutateAsync(state =>
+                FinanceEngine.RecalculateCardBillingMonths(state, cardId));
+            return Results.Ok(new { updatedCount, skippedInstallmentsCount });
+        });
+
         // --- Empréstimos ---
 
         app.MapPost("/api/loans", async (LoanInput input, VaultRepository repo) =>

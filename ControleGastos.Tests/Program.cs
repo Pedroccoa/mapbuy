@@ -32,6 +32,7 @@ internal static class Program
         RunTest("Projeção de Parcelas Faltantes: detecta 6/10..9/10, projeta e concilia com OFX futuro", TestMissingInstallmentsProjection);
         RunTest("Empréstimos e Projeção Salarial 12m: saldo restante, Avalanche e sobra mensal", TestLoansAndSavingsProjection);
         RunTest("Cartão: fatura explícita (BillingMonth), limpeza isolada por mês e restauração (Undo)", TestExplicitBillingMonthClearInvoiceAndRestore);
+        RunTest("Cartão: separação de faturas (CSV/OFX aberto) e RecalculateCardBillingMonths", TestInvoiceSeparationAndRecalculate);
 
         await RunAsyncTest("HTTP E2E Segurança: CSP, Auth 401, Vault criptografado em disco, CSRF 403, Lock e Rate Limit 429", TestHttpSecurityEndToEnd);
         await RunAsyncTest("Open Finance Pluggy Mock + Import HTTP E2E: segredo protegido, cursor v2, regras e deduplicação", TestPluggyOpenFinanceMockAndHttpE2E);
@@ -1133,6 +1134,58 @@ internal static class Program
                 Directory.Delete(tempDir, recursive: true);
             }
         }
+    }
+
+    private static void TestInvoiceSeparationAndRecalculate()
+    {
+        VaultState state = FinanceEngine.CreateDefaultState();
+        state.Cards.Add(new CreditCardModel { Id = "c_nu", Name = "Nubank", Limit = 5000m, ClosingDay = 5, DueDay = 12 });
+
+        // 1. CSV de cartão com compras antes (03/12) e depois (18/12) do fechamento dia 5
+        string csv = "date,title,amount\n2026-12-03,Mercado Antes,100.00\n2026-12-18,Restaurante Depois,80.00\n";
+        ImportPreviewResponseDto prev = BankStatementImporter.PreviewFiles(
+            [(Encoding.UTF8.GetBytes(csv), "fatura.csv")], "card", state);
+        ImportPreviewItemDto antes = prev.Items.First(i => i.Description == "Mercado Antes");
+        ImportPreviewItemDto depois = prev.Items.First(i => i.Description == "Restaurante Depois");
+        Assert(antes.BillingMonth == "2026-12" && !antes.HasExplicitBillingMonth, "Compra antes do fechamento deve ficar em 2026-12.");
+        Assert(depois.BillingMonth == "2027-01" && !depois.HasExplicitBillingMonth, "Compra após o fechamento deve ir para 2027-01.");
+
+        // 2. ConfirmImport com billingMonth=null (modo auto do frontend) deve separar conforme ClosingDay
+        var confirmReq = new ImportConfirmRequest(prev.Items.Select(i =>
+            new ImportConfirmItemInput(i.ExternalId, i.Date, i.Description, i.Amount, i.Type, i.CategoryId, i.Nature, "credito", "c_nu", null)).ToList());
+        BankStatementImporter.ConfirmImport(state, confirmReq);
+        Assert(state.Transactions.First(t => t.Description == "Mercado Antes").BillingMonth == "2026-12", "Confirmado antes -> 2026-12.");
+        Assert(state.Transactions.First(t => t.Description == "Restaurante Depois").BillingMonth == "2027-01", "Confirmado depois -> 2027-01.");
+
+        // 3. OFX de fatura em aberto (DTEND = 20261218 > ClosingDay 5) deve cair em 2027-01
+        string openOfx = """
+            <OFX><CREDITCARDMSGSRSV1><CCSTMTTRNRS><CCSTMTRS><BANKTRANLIST>
+            <DTSTART>20261206000000[-3:BRT]</DTSTART>
+            <DTEND>20261218000000[-3:BRT]</DTEND>
+            <STMTTRN><TRNTYPE>DEBIT</TRNTYPE><DTPOSTED>20261210000000[-3:BRT]</DTPOSTED><TRNAMT>-55.00</TRNAMT><FITID>open1</FITID><MEMO>Farmacia</MEMO></STMTTRN>
+            </BANKTRANLIST></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>
+            """;
+        ImportPreviewResponseDto openPrev = BankStatementImporter.PreviewFiles(
+            [(Encoding.UTF8.GetBytes(openOfx), "aberta.ofx")], "card", state);
+        Assert(openPrev.Items[0].BillingMonth == "2027-01", $"Fatura em aberto (DTEND 18/12, fecha dia 5) deve ir para 2027-01, veio {openPrev.Items[0].BillingMonth}.");
+
+        // 4. RecalculateCardBillingMonths corrige compras à vista misturadas e preserva parceladas
+        state.Transactions.Add(new TransactionModel
+        {
+            Id = "mix1", Type = "expense", Description = "Misturada", Amount = 120m,
+            Date = "2026-12-20", BillingMonth = "2026-12", CategoryId = "cat_outros",
+            PaymentMethod = "credito", CardId = "c_nu", InstallmentNumber = 1, InstallmentTotal = 1
+        });
+        state.Transactions.Add(new TransactionModel
+        {
+            Id = "parc1", Type = "expense", Description = "Parcelada 2/5", Amount = 200m,
+            Date = "2026-12-20", BillingMonth = "2026-12", CategoryId = "cat_outros",
+            PaymentMethod = "credito", CardId = "c_nu", InstallmentNumber = 2, InstallmentTotal = 5
+        });
+        (int updated, int skipped) = FinanceEngine.RecalculateCardBillingMonths(state, "c_nu");
+        Assert(updated == 1 && skipped == 1, $"Esperado updated=1, skipped=1; veio {updated}/{skipped}.");
+        Assert(state.Transactions.First(t => t.Id == "mix1").BillingMonth == "2027-01", "Compra misturada deve ser movida para 2027-01.");
+        Assert(state.Transactions.First(t => t.Id == "parc1").BillingMonth == "2026-12", "Compra parcelada não deve ser alterada.");
     }
 
     private static void TestExplicitBillingMonthClearInvoiceAndRestore()

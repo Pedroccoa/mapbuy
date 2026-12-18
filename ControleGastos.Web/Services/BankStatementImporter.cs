@@ -84,7 +84,8 @@ public static partial class BankStatementImporter
 
             if (looksLikeOfx)
             {
-                (raw, detectedBank, suggestedCard) = ParseOfx(text);
+                CreditCardModel? refCard = state.Cards.Count == 1 ? state.Cards[0] : null;
+                (raw, detectedBank, suggestedCard) = ParseOfx(text, refCard?.ClosingDay);
                 detectedFormat = "OFX";
             }
             else
@@ -179,9 +180,20 @@ public static partial class BankStatementImporter
             string type = isExpense ? "expense" : "income";
             decimal absAmount = FinanceEngine.RoundCents(Math.Abs(raw.SignedAmount));
             string dateIso = raw.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            string billingMonth = !string.IsNullOrWhiteSpace(raw.BillingMonthOverride)
-                ? raw.BillingMonthOverride!
-                : dateIso[..7];
+            bool hasExplicitBilling = !string.IsNullOrWhiteSpace(raw.BillingMonthOverride);
+            string billingMonth;
+            if (hasExplicitBilling)
+            {
+                billingMonth = raw.BillingMonthOverride!;
+            }
+            else if ((effectiveMode == "card" || raw.IsCreditCardOrigin) && isExpense && state.Cards.Count == 1)
+            {
+                billingMonth = FinanceEngine.GetFirstBillingMonth(raw.Date, state.Cards[0].ClosingDay);
+            }
+            else
+            {
+                billingMonth = dateIso[..7];
+            }
 
             bool isBillPayment = (raw.IsCreditCardOrigin || effectiveMode == "card")
                 && !isExpense
@@ -217,7 +229,8 @@ public static partial class BankStatementImporter
                 raw.InstallmentNumber,
                 raw.InstallmentTotal,
                 raw.InstallmentGroupId,
-                matchedRule));
+                matchedRule,
+                hasExplicitBilling));
         }
 
         return result;
@@ -335,7 +348,7 @@ public static partial class BankStatementImporter
         return (imported, skipped);
     }
 
-    private static (List<RawImportedTransaction> Items, string Bank, bool IsCard) ParseOfx(string text)
+    private static (List<RawImportedTransaction> Items, string Bank, bool IsCard) ParseOfx(string text, int? closingDayHint = null)
     {
         bool isCard = text.Contains("<CREDITCARDMSGSRSV1", StringComparison.OrdinalIgnoreCase)
             || text.Contains("<CCSTMTRS", StringComparison.OrdinalIgnoreCase);
@@ -357,11 +370,15 @@ public static partial class BankStatementImporter
             string dtAsOfRaw = ExtractOfxTag(text, "DTASOF");
             if (TryParseOfxDate(dtEndRaw, out DateOnly dtEnd))
             {
-                statementMonth = $"{dtEnd.Year:D4}-{dtEnd.Month:D2}";
+                statementMonth = closingDayHint.HasValue
+                    ? FinanceEngine.GetFirstBillingMonth(dtEnd, closingDayHint.Value)
+                    : $"{dtEnd.Year:D4}-{dtEnd.Month:D2}";
             }
             else if (TryParseOfxDate(dtAsOfRaw, out DateOnly dtAsOf))
             {
-                statementMonth = $"{dtAsOf.Year:D4}-{dtAsOf.Month:D2}";
+                statementMonth = closingDayHint.HasValue
+                    ? FinanceEngine.GetFirstBillingMonth(dtAsOf, closingDayHint.Value)
+                    : $"{dtAsOf.Year:D4}-{dtAsOf.Month:D2}";
             }
         }
 

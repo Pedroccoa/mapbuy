@@ -432,7 +432,8 @@ public sealed record ImportPreviewItemDto(
     int InstallmentNumber,
     int InstallmentTotal,
     string? InstallmentGroupId,
-    string? MatchedRule
+    string? MatchedRule,
+    bool HasExplicitBillingMonth = false
 );
 
 public sealed record ImportPreviewResponseDto(
