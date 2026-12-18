@@ -53,8 +53,10 @@ public static class Program
         string? dataDirOverride = null,
         int? portOverride = null,
         PluggyOpenFinanceService? pluggyOverride = null,
-        FinancialAiAgentService? aiAgentOverride = null)
-        => BuildApp(args, out _, dataDirOverride, portOverride, pluggyOverride, aiAgentOverride);
+        FinancialAiAgentService? aiAgentOverride = null,
+        HttpMessageHandler? telegramHandlerOverride = null,
+        bool enableTelegramPolling = true)
+        => BuildApp(args, out _, dataDirOverride, portOverride, pluggyOverride, aiAgentOverride, telegramHandlerOverride, enableTelegramPolling);
 
     private static WebApplication BuildApp(
         string[] args,
@@ -62,7 +64,9 @@ public static class Program
         string? dataDirOverride = null,
         int? portOverride = null,
         PluggyOpenFinanceService? pluggyOverride = null,
-        FinancialAiAgentService? aiAgentOverride = null)
+        FinancialAiAgentService? aiAgentOverride = null,
+        HttpMessageHandler? telegramHandlerOverride = null,
+        bool enableTelegramPolling = true)
     {
         string contentRoot = ResolveContentRoot();
         WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -94,11 +98,14 @@ public static class Program
         var sessionService = new SessionAuthService();
         var pluggyService = pluggyOverride ?? new PluggyOpenFinanceService();
         var aiAgentService = aiAgentOverride ?? new FinancialAiAgentService();
+        var telegramService = new TelegramBotService(vaultRepo, aiAgentService, telegramHandlerOverride, null, enableTelegramPolling);
 
         builder.Services.AddSingleton(vaultRepo);
         builder.Services.AddSingleton(sessionService);
         builder.Services.AddSingleton(pluggyService);
         builder.Services.AddSingleton(aiAgentService);
+        builder.Services.AddSingleton(telegramService);
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<TelegramBotService>());
 
         WebApplication app = builder.Build();
 
@@ -219,7 +226,7 @@ public static class Program
             }
         });
 
-        app.MapPost("/api/auth/unlock", async (PasswordRequest req, HttpContext ctx, VaultRepository repo, SessionAuthService auth) =>
+        app.MapPost("/api/auth/unlock", async (PasswordRequest req, HttpContext ctx, VaultRepository repo, SessionAuthService auth, TelegramBotService telegram) =>
         {
             if (auth.IsUnlockRateLimited(out int retrySeconds))
             {
@@ -230,6 +237,8 @@ public static class Program
             try
             {
                 await repo.UnlockAsync(req.Password);
+                TelegramConfigModel tgCfg = await repo.ReadAsync(s => s.Telegram ?? new TelegramConfigModel());
+                telegram.ApplyConfig(tgCfg);
                 auth.ResetFailedUnlocks();
                 SessionEntry session = auth.CreateSession();
                 SetSessionCookie(ctx, session.SessionToken);
@@ -246,11 +255,12 @@ public static class Program
             }
         });
 
-        app.MapPost("/api/auth/lock", (HttpContext ctx, VaultRepository repo, SessionAuthService auth, FinancialAiAgentService aiAgent) =>
+        app.MapPost("/api/auth/lock", (HttpContext ctx, VaultRepository repo, SessionAuthService auth, FinancialAiAgentService aiAgent, TelegramBotService telegram) =>
         {
             repo.Lock();
             auth.InvalidateAll();
             aiAgent.ClearSessionState();
+            telegram.StopForLock();
             ctx.Response.Cookies.Delete(SessionAuthService.SessionCookieName, new CookieOptions { Path = "/" });
             return Results.Ok(new { ok = true });
         });
@@ -316,7 +326,7 @@ public static class Program
             return Results.Ok(new { ok = true });
         });
 
-        app.MapPost("/api/reset", async (VaultRepository repo, FinancialAiAgentService aiAgent) =>
+        app.MapPost("/api/reset", async (VaultRepository repo, FinancialAiAgentService aiAgent, TelegramBotService telegram) =>
         {
             await repo.MutateAsync(state =>
             {
@@ -335,9 +345,11 @@ public static class Program
                 state.Loans = [];
                 state.Profile = new FinancialProfileModel();
                 state.AiAgent = new AiAgentConfigModel();
+                state.Telegram = new TelegramConfigModel();
                 return true;
             });
             aiAgent.ClearSessionState();
+            telegram.StopForLock();
             return Results.Ok(new { ok = true });
         });
 

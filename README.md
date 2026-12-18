@@ -46,3 +46,12 @@ ollama create velo-coach -f ai/Modelfile.velo-coach
 ```
 
 Depois, no Velo (**Previsão & Assistente → Configurar IA**), selecione **Ollama (100% local)** e informe o modelo `velo-coach` (ou clique em **Buscar modelos**).
+
+## Bot Telegram (Entrada Rápida pelo Celular)
+
+Você pode lançar gastos, consultar o resumo (`/resumo`) e conversar com o **Velo Coach IA** direto pelo Telegram — sem abrir portas no roteador nem hospedar servidor (usa long-polling oficial da Telegram Bot API):
+
+1. No Telegram, abra `@BotFather`, envie `/newbot` e copie o **Bot Token**.
+2. No Velo (**Previsão & Assistente → Telegram** ou `Ctrl+K`), cole o token, marque **Ativar** e clique em **Testar e Salvar** *(o token fica criptografado no `vault.enc`)*.
+3. Envie `/id` para o seu bot, copie o número retornado, cole em **Seu Chat ID autorizado** e salve.
+4. Envie mensagens como *"Gastei 45 no almoço no Pix"* e confirme/cancele nos botões inline.

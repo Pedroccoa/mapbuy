@@ -219,6 +219,57 @@ public static class AgentEndpoints
                 SmartCategorizerService.DetectRecurringExpenses(state, mKey));
             return Results.Ok(overview);
         });
+
+        // --- Bot Telegram (Entrada rápida mobile via long-polling) ---
+
+        app.MapGet("/api/telegram/config", async (VaultRepository repo, TelegramBotService telegram) =>
+        {
+            TelegramConfigModel cfg = await repo.ReadAsync(state => state.Telegram ?? new TelegramConfigModel());
+            return Results.Ok(telegram.BuildStatus(cfg));
+        });
+
+        app.MapPut("/api/telegram/config", async (TelegramConfigInput input, VaultRepository repo, TelegramBotService telegram, CancellationToken ct) =>
+        {
+            try
+            {
+                TelegramConfigModel existing = await repo.ReadAsync(state => state.Telegram ?? new TelegramConfigModel());
+                TelegramConfigModel normalized = TelegramBotService.NormalizeAndValidateConfig(existing, input);
+
+                if ((input.TestConnection || normalized.Enabled) && !string.IsNullOrEmpty(normalized.BotToken))
+                {
+                    if (input.TestConnection)
+                    {
+                        string username = await telegram.TestConnectionAsync(normalized.BotToken, ct);
+                        if (!string.IsNullOrEmpty(username)) normalized.BotUsername = username;
+                    }
+                }
+
+                await repo.MutateAsync(state =>
+                {
+                    state.Telegram = normalized;
+                    return true;
+                });
+
+                telegram.ApplyConfig(normalized);
+                return Results.Ok(telegram.BuildStatus(normalized));
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException or TaskCanceledException or JsonException)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+        });
+
+        app.MapDelete("/api/telegram/config", async (VaultRepository repo, TelegramBotService telegram) =>
+        {
+            var empty = new TelegramConfigModel();
+            await repo.MutateAsync(state =>
+            {
+                state.Telegram = empty;
+                return true;
+            });
+            telegram.StopForLock();
+            return Results.Ok(telegram.BuildStatus(empty));
+        });
     }
 
     private static async Task<VaultState> SnapshotVaultAsync(VaultRepository repo)

@@ -39,6 +39,7 @@ internal static class Program
         await RunAsyncTest("Backup .bak Criptografado + Edição/Exclusão em Lote + Regras Retroativas", TestBatchOperationsRetroactiveRulesAndRollingBackup);
         await RunAsyncTest("Agente IA Financeiro (Gemini/Ollama/Fallback) + Confirmação de Ações HTTP E2E", TestFinancialAiAgentAndActionConfirmationE2E);
         await RunAsyncTest("ML Local (Naive Bayes), Assinaturas, Listagem de Modelos, Ações Avançadas e Histórico Criptografado", TestAdvancedAiFeaturesAndLocalMlE2E);
+        await RunAsyncTest("Bot Telegram (getMe, /id, bloqueio de terceiros, ação inline + confirmação) HTTP E2E", TestTelegramBotAndInlineConfirmationE2E);
 
         Console.WriteLine();
         Console.WriteLine($"Resultado: {_passed} passou(aram), {_failed} falhou(aram).");
@@ -1496,6 +1497,151 @@ internal static class Program
             // Testar /api/subscriptions
             SubscriptionsOverviewDto? subApi = await client.GetFromJsonAsync<SubscriptionsOverviewDto>("/api/subscriptions?month=2026-12", VaultCryptoService.JsonOptions);
             Assert(subApi is not null && subApi.Count == 0, "Cofre novo deve retornar 0 assinaturas.");
+        }
+        finally
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    private static async Task TestTelegramBotAndInlineConfirmationE2E()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "cg_tg_test_" + Guid.NewGuid().ToString("N"));
+        int testPort = 5203;
+        var sentCalls = new List<(string Path, string Body)>();
+        var tgMock = new MockAiHttpHandler
+        {
+            Responder = (req, body) =>
+            {
+                string path = req.RequestUri!.AbsolutePath;
+                sentCalls.Add((path, body));
+                if (path.EndsWith("/getMe", StringComparison.Ordinal))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("{\"ok\":true,\"result\":{\"id\":999,\"is_bot\":true,\"username\":\"velo_finance_bot\"}}", Encoding.UTF8, "application/json")
+                    };
+                }
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{\"ok\":true,\"result\":true}", Encoding.UTF8, "application/json")
+                };
+            }
+        };
+
+        string actionJson = JsonSerializer.Serialize(new
+        {
+            answer = "Posso lançar o café de R$ 12,50 no Pix.",
+            actions = new[]
+            {
+                new
+                {
+                    type = "add_transaction",
+                    title = "Lançar café",
+                    summary = "Despesa de R$ 12,50 via Pix.",
+                    @params = new { type = "expense", description = "Café expresso", amount = 12.50m, date = "2026-12-18", categoryName = "Restaurantes", paymentMethod = "pix" }
+                }
+            }
+        });
+        var aiMock = new MockAiHttpHandler
+        {
+            Responder = (_, _) => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { message = new { role = "assistant", content = actionJson } }), Encoding.UTF8, "application/json")
+            }
+        };
+        var aiService = new FinancialAiAgentService(aiMock);
+
+        WebApplication app = ControleGastos.Web.Program.BuildApp([], tempDir, testPort, null, aiService, tgMock, enableTelegramPolling: false);
+        await app.StartAsync();
+
+        try
+        {
+            var handler = new HttpClientHandler { CookieContainer = new CookieContainer(), UseCookies = true };
+            using var client = new HttpClient(handler) { BaseAddress = new Uri($"http://127.0.0.1:{testPort}") };
+            AuthStatusResponse? auth = await (await client.PostAsJsonAsync("/api/auth/setup", new { password = "Tg@Financeiro2026" }))
+                .Content.ReadFromJsonAsync<AuthStatusResponse>(VaultCryptoService.JsonOptions);
+            string csrf = auth!.CsrfToken!;
+
+            // Configurar Ollama mockado
+            using (var aiCfg = new HttpRequestMessage(HttpMethod.Put, "/api/agent/config"))
+            {
+                aiCfg.Headers.Add("X-CSRF-Token", csrf);
+                aiCfg.Content = JsonContent.Create(new { provider = "ollama", model = "velo-coach", baseUrl = "http://127.0.0.1:11434" });
+                Assert((await client.SendAsync(aiCfg)).IsSuccessStatusCode, "Config Ollama deve salvar.");
+            }
+
+            // 1. Configurar Telegram com testConnection=true -> token mascarado + @username + criptografado em disco
+            const string botToken = "123456:FAKE-TELEGRAM-TOKEN-9999";
+            using (var tgCfg = new HttpRequestMessage(HttpMethod.Put, "/api/telegram/config"))
+            {
+                tgCfg.Headers.Add("X-CSRF-Token", csrf);
+                tgCfg.Content = JsonContent.Create(new
+                {
+                    enabled = true,
+                    botToken,
+                    allowedChatId = "5511999",
+                    keepSessionActive = true,
+                    testConnection = true
+                });
+                HttpResponseMessage resp = await client.SendAsync(tgCfg);
+                Assert(resp.IsSuccessStatusCode, "PUT /api/telegram/config deve retornar 200.");
+                TelegramStatusDto? status = await resp.Content.ReadFromJsonAsync<TelegramStatusDto>(VaultCryptoService.JsonOptions);
+                Assert(status!.Enabled && status.HasToken && status.BotUsername == "velo_finance_bot", "Status deve retornar username do getMe.");
+                Assert(!status.TokenMasked.Contains("FAKE-TELEGRAM", StringComparison.Ordinal) && status.TokenMasked.EndsWith("9999", StringComparison.Ordinal),
+                    "Token do Telegram deve voltar mascarado.");
+            }
+
+            string vaultRaw = await File.ReadAllTextAsync(Path.Combine(tempDir, "vault.enc"));
+            Assert(!vaultRaw.Contains(botToken, StringComparison.Ordinal), "BotToken não pode aparecer em texto puro no vault.enc.");
+
+            TelegramBotService tgSvc = (TelegramBotService)app.Services.GetService(typeof(TelegramBotService))!;
+
+            // 2. Mensagem de chat NÃO autorizado deve ser ignorada
+            sentCalls.Clear();
+            using (JsonDocument unauthDoc = JsonDocument.Parse("{\"update_id\":1,\"message\":{\"chat\":{\"id\":888888},\"text\":\"/resumo\"}}"))
+            {
+                await tgSvc.ProcessUpdateJsonAsync(unauthDoc.RootElement, botToken, "5511999");
+            }
+            Assert(sentCalls.Count == 0, "Chat não autorizado não deve receber nenhuma resposta.");
+
+            // 3. Comando /id responde com o Chat ID
+            using (JsonDocument idDoc = JsonDocument.Parse("{\"update_id\":2,\"message\":{\"chat\":{\"id\":5511999},\"text\":\"/id\"}}"))
+            {
+                await tgSvc.ProcessUpdateJsonAsync(idDoc.RootElement, botToken, "5511999");
+            }
+            Assert(sentCalls.Any(c => c.Path.EndsWith("/sendMessage") && c.Body.Contains("5511999")), "/id deve responder o Chat ID.");
+
+            // 4. Mensagem livre propõe ação com botão inline act:confirm:<id>
+            sentCalls.Clear();
+            using (JsonDocument askDoc = JsonDocument.Parse("{\"update_id\":3,\"message\":{\"chat\":{\"id\":5511999},\"text\":\"Gastei 12,50 no cafe\"}}"))
+            {
+                await tgSvc.ProcessUpdateJsonAsync(askDoc.RootElement, botToken, "5511999");
+            }
+            var actionMsg = sentCalls.FirstOrDefault(c => c.Path.EndsWith("/sendMessage") && c.Body.Contains("act:confirm:"));
+            Assert(!string.IsNullOrEmpty(actionMsg.Body), "Deve enviar mensagem com botão inline act:confirm:<id>.");
+
+            int markerIdx = actionMsg.Body.IndexOf("act:confirm:", StringComparison.Ordinal) + "act:confirm:".Length;
+            int endIdx = actionMsg.Body.IndexOf('"', markerIdx);
+            string actionId = actionMsg.Body[markerIdx..endIdx];
+
+            // 5. Callback query confirma e salva no cofre
+            sentCalls.Clear();
+            string cbJson = $"{{\"update_id\":4,\"callback_query\":{{\"id\":\"cb_1\",\"data\":\"act:confirm:{actionId}\",\"message\":{{\"message_id\":42,\"chat\":{{\"id\":5511999}}}}}}}}";
+            using (JsonDocument cbDoc = JsonDocument.Parse(cbJson))
+            {
+                await tgSvc.ProcessUpdateJsonAsync(cbDoc.RootElement, botToken, "5511999");
+            }
+            Assert(sentCalls.Any(c => c.Path.EndsWith("/answerCallbackQuery")), "Deve responder callback_query.");
+            Assert(sentCalls.Any(c => c.Path.EndsWith("/editMessageText") && c.Body.Contains("Confirmado")), "Deve editar mensagem para Confirmado.");
+
+            OverviewResponseDto? ov = await client.GetFromJsonAsync<OverviewResponseDto>("/api/overview?month=2026-12", VaultCryptoService.JsonOptions);
+            Assert(ov!.MonthTransactions.Any(t => t.Description == "Café expresso" && t.Amount == 12.50m), "Lançamento confirmado no Telegram deve estar salvo no cofre.");
         }
         finally
         {

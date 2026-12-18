@@ -389,6 +389,7 @@ public static partial class FinanceEngine
         }
         state.AiAgent ??= new AiAgentConfigModel();
         state.AiAgent.SavedHistory ??= [];
+        state.Telegram ??= new TelegramConfigModel();
 
         foreach (TransactionModel tx in state.Transactions)
         {

@@ -901,11 +901,13 @@
                   <div class="bot-title-row">
                     <h2 class="card-title">Velo Coach IA</h2>
                     <span id="bot-provider-badge" class="badge bot-provider-badge">Offline</span>
+                    <span id="bot-telegram-badge" class="badge bot-provider-badge is-ai" hidden>Telegram ON</span>
                   </div>
                   <p id="bot-subtitle" class="card-subtitle">Agente financeiro sobre os seus dados criptografados (ações sempre pedem confirmação)</p>
                 </div>
                 <div class="bot-header-actions">
                   <button type="button" id="btn-bot-config" class="btn btn-secondary btn-sm">Configurar IA</button>
+                  <button type="button" id="btn-bot-telegram" class="btn btn-secondary btn-sm">Telegram</button>
                   <button type="button" id="btn-bot-reset" class="btn btn-secondary btn-sm">Nova conversa</button>
                   <button type="button" id="btn-bot-checkin" class="btn btn-secondary btn-sm">Check-in</button>
                 </div>
@@ -1521,6 +1523,59 @@
             <button type="button" class="btn btn-secondary" data-close-modal="modal-ai-config">Cancelar</button>
             <button type="submit" id="btn-ai-save" class="btn btn-secondary" data-test="false">Salvar</button>
             <button type="submit" id="btn-ai-test-save" class="btn btn-primary" data-test="true">Testar e Salvar</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: CONFIGURAÇÃO DO BOT TELEGRAM -->
+  <div id="modal-telegram-config" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-tg-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-tg-title" class="modal-title">Bot Telegram (Acesso Mobile)</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-telegram-config" aria-label="Fechar">×</button>
+      </div>
+      <form id="form-telegram-config">
+        <div class="form-grid">
+          <div class="form-group full">
+            <label class="ai-checkbox-row">
+              <input type="checkbox" id="tg-enabled" />
+              <span><strong>Ativar bot do Telegram</strong> enquanto o cofre estiver desbloqueado</span>
+            </label>
+          </div>
+
+          <div class="form-group full">
+            <label for="tg-token">Bot Token <span id="tg-token-status" class="ai-key-hint"></span></label>
+            <input type="password" id="tg-token" class="input" autocomplete="off" placeholder="Ex: 123456789:ABCdefGHIjklMNO..." />
+            <p class="ai-field-note">Salvo criptografado dentro do <code>vault.enc</code> (AES-256-GCM). Funciona via long-polling — não precisa abrir porta no roteador nem ter servidor público.</p>
+          </div>
+
+          <div class="form-group full">
+            <label for="tg-chat-id">Seu Chat ID autorizado</label>
+            <input type="text" id="tg-chat-id" class="input" inputmode="numeric" maxlength="32" placeholder="Ex: 123456789 (envie /id para o bot)" />
+            <p class="ai-field-note">Apenas este Chat ID poderá consultar ou lançar dados. Enquanto estiver vazio, nenhum dado financeiro é respondido.</p>
+          </div>
+
+          <div class="form-group full">
+            <label class="ai-checkbox-row">
+              <input type="checkbox" id="tg-keep-session" />
+              <span>Evitar bloqueio automático da aba após 30 min de inatividade (mantém o bot ativo enquanto você está na rua)</span>
+            </label>
+          </div>
+
+          <div class="form-group full">
+            <p id="tg-status-line" class="ai-privacy-note"></p>
+            <p class="ai-field-note"><strong>Passo a passo:</strong> 1) No Telegram, abra <code>@BotFather</code> e envie <code>/newbot</code> para pegar o token. 2) Cole o token aqui, marque Ativar e clique em <strong>Testar e Salvar</strong>. 3) Envie <code>/id</code> para o seu bot, cole o número em <strong>Chat ID</strong> e salve.</p>
+            <div id="tg-config-error" class="ai-config-error" hidden role="alert"></div>
+          </div>
+        </div>
+        <div class="modal-footer ai-modal-footer">
+          <button type="button" id="btn-tg-clear" class="btn btn-secondary" hidden>Desconectar</button>
+          <div class="ai-modal-footer-right">
+            <button type="button" class="btn btn-secondary" data-close-modal="modal-telegram-config">Cancelar</button>
+            <button type="submit" id="btn-tg-save" class="btn btn-secondary" data-test="false">Salvar</button>
+            <button type="submit" id="btn-tg-test-save" class="btn btn-primary" data-test="true">Testar e Salvar</button>
           </div>
         </div>
       </form>

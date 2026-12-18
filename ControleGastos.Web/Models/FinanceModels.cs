@@ -16,6 +16,7 @@ public sealed class VaultState
     public List<LoanModel> Loans { get; set; } = new();
     public FinancialProfileModel Profile { get; set; } = new();
     public AiAgentConfigModel AiAgent { get; set; } = new();
+    public TelegramConfigModel Telegram { get; set; } = new();
 }
 
 public sealed class BudgetRuleModel
@@ -146,6 +147,15 @@ public sealed class AiAgentConfigModel
     public List<AgentHistoryMessageDto> SavedHistory { get; set; } = new();
 }
 
+public sealed class TelegramConfigModel
+{
+    public bool Enabled { get; set; }
+    public string BotToken { get; set; } = "";
+    public string AllowedChatId { get; set; } = "";
+    public string BotUsername { get; set; } = "";
+    public bool KeepSessionActive { get; set; }
+}
+
 // --- DTOs de Entrada (Requests) ---
 
 public sealed record PasswordRequest(string Password);
@@ -271,6 +281,15 @@ public sealed record AiAgentModelsRequest(
 );
 
 public sealed record CategorySuggestionRequest(string Description, string Type = "expense");
+
+public sealed record TelegramConfigInput(
+    bool Enabled,
+    string? BotToken = null,
+    string? AllowedChatId = null,
+    bool KeepExistingToken = true,
+    bool KeepSessionActive = false,
+    bool TestConnection = false
+);
 
 // --- DTOs de Saída (Responses) ---
 
@@ -527,6 +546,18 @@ public sealed record SubscriptionsOverviewDto(
     decimal MonthlyTotal,
     decimal AnnualTotal,
     List<RecurringExpenseDto> Items
+);
+
+public sealed record TelegramStatusDto(
+    bool Enabled,
+    bool HasToken,
+    string TokenMasked,
+    string AllowedChatId,
+    string BotUsername,
+    bool KeepSessionActive,
+    bool IsPolling,
+    string? LastError,
+    string? LastActivityIso
 );
 
 public sealed record AgentPendingActionDto(

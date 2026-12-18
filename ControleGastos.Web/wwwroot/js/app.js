@@ -95,6 +95,7 @@
   let botBusy = false;
   let coachDrawerOpen = false;
   let mlSuggestTimer = null;
+  let telegramConfig = null;
 
   function saveUiNavState() {
     try {
@@ -321,6 +322,7 @@
             !url.startsWith('/api/agent/models') &&
             !url.startsWith('/api/agent/parse-statement') &&
             !url.startsWith('/api/ml/suggest-category') &&
+            !url.startsWith('/api/telegram/config') &&
             !url.endsWith('/reject') &&
             !url.startsWith('/api/auth/status')) {
           overviewCache.clear();
@@ -536,6 +538,9 @@
       closeCoachDrawer();
     }
     updateCoachFabVisibility();
+    if (!telegramConfig) {
+      loadTelegramConfig();
+    }
     renderCurrentView();
   }
 
@@ -712,6 +717,9 @@
       closeCoachDrawer();
     }
     updateCoachFabVisibility();
+    if (!telegramConfig) {
+      loadTelegramConfig();
+    }
     renderCurrentView();
   }
 
@@ -2917,6 +2925,64 @@
     }
   }
 
+  function updateTelegramBadge() {
+    const badge = $('bot-telegram-badge');
+    if (!badge) return;
+    if (telegramConfig && telegramConfig.enabled && telegramConfig.hasToken) {
+      badge.textContent = telegramConfig.allowedChatId ? 'Telegram ON' : 'Telegram (sem ID)';
+      badge.hidden = false;
+    } else {
+      badge.hidden = true;
+    }
+  }
+
+  async function loadTelegramConfig() {
+    try {
+      telegramConfig = await api('/api/telegram/config', { silent: true });
+      updateTelegramBadge();
+    } catch (_) {
+      telegramConfig = null;
+      updateTelegramBadge();
+    }
+  }
+
+  function setTgConfigError(msg) {
+    const el = $('tg-config-error');
+    if (!el) return;
+    if (msg) {
+      el.textContent = msg;
+      el.hidden = false;
+    } else {
+      el.textContent = '';
+      el.hidden = true;
+    }
+  }
+
+  async function openTelegramConfigModal() {
+    await loadTelegramConfig();
+    setTgConfigError('');
+    const cfg = telegramConfig || { enabled: false, hasToken: false, tokenMasked: '', allowedChatId: '', botUsername: '', keepSessionActive: false, isPolling: false, lastError: null };
+    $('tg-enabled').checked = Boolean(cfg.enabled);
+    $('tg-token').value = '';
+    $('tg-token-status').textContent = cfg.hasToken ? '(salvo: ' + cfg.tokenMasked + ' — deixe em branco para manter)' : '(obrigatório ao ativar)';
+    $('tg-chat-id').value = cfg.allowedChatId || '';
+    $('tg-keep-session').checked = Boolean(cfg.keepSessionActive);
+    $('btn-tg-clear').hidden = !cfg.hasToken && !cfg.enabled;
+
+    const statusEl = $('tg-status-line');
+    if (cfg.lastError) {
+      statusEl.textContent = 'Status: erro recente — ' + cfg.lastError;
+    } else if (cfg.enabled && cfg.hasToken && !cfg.allowedChatId) {
+      statusEl.textContent = 'Status: bot ativo' + (cfg.botUsername ? ' (@' + cfg.botUsername + ')' : '') + ', aguardando você enviar /id e salvar seu Chat ID.';
+    } else if (cfg.enabled && cfg.hasToken) {
+      statusEl.textContent = 'Status: ativo e escutando' + (cfg.botUsername ? ' (@' + cfg.botUsername + ')' : '') + ' • Chat ID ' + cfg.allowedChatId + '.';
+    } else {
+      statusEl.textContent = 'Status: desativado. Configure o token do @BotFather para enviar lançamentos e perguntas pelo Telegram.';
+    }
+
+    openModal('modal-telegram-config', '#tg-token');
+  }
+
   async function loadAiAgentConfig() {
     try {
       aiAgentConfig = await api('/api/agent/config', { silent: true });
@@ -3402,6 +3468,9 @@
     } else if (!aiAgentConfig) {
       loadAiAgentConfig();
     }
+    if (!telegramConfig) {
+      loadTelegramConfig();
+    }
     loadSubscriptions();
   }
 
@@ -3411,6 +3480,7 @@
     const baseActions = [
       { id: 'act-new-tx', label: 'Novo Lançamento', sub: 'Atalho: N', run: function () { openTransactionModal(null); } },
       { id: 'act-coach', label: 'Abrir Velo Coach IA', sub: 'Chat rápido com o agente financeiro', run: function () { openCoachDrawer(); } },
+      { id: 'act-telegram', label: 'Configurar Bot Telegram', sub: 'Lançamentos e consultas rápidas pelo celular', run: function () { openTelegramConfigModal(); } },
       { id: 'act-guide', label: 'Abrir guia: Como usar o Velo', sub: 'Ajuda rápida', run: function () { openModal('modal-guide'); } },
       { id: 'nav-dashboard', label: 'Ir para Visão Geral', sub: 'Atalho: 1', run: function () { switchView('dashboard'); } },
       { id: 'nav-transactions', label: 'Ir para Lançamentos', sub: 'Atalho: 2', run: function () { switchView('transactions'); } },
@@ -4096,6 +4166,7 @@
       botHasLoadedCheckIn = false;
       botUserAsked = false;
       aiAgentConfig = null;
+      telegramConfig = null;
       showLockedScreen('unlock', 'Cofre bloqueado com segurança.');
     });
 
@@ -5670,6 +5741,64 @@
       openAiConfigModal();
     });
 
+    if ($('btn-bot-telegram')) {
+      $('btn-bot-telegram').addEventListener('click', function () {
+        openTelegramConfigModal();
+      });
+    }
+
+    if ($('form-telegram-config')) {
+      $('form-telegram-config').addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        const submitter = ev.submitter;
+        const testConn = Boolean(submitter && submitter.getAttribute('data-test') === 'true');
+        const btnSave = $('btn-tg-save');
+        const btnTest = $('btn-tg-test-save');
+        setTgConfigError('');
+        btnSave.disabled = true;
+        btnTest.disabled = true;
+        try {
+          const saved = await api('/api/telegram/config', {
+            method: 'PUT',
+            body: JSON.stringify({
+              enabled: $('tg-enabled').checked,
+              botToken: $('tg-token').value.trim(),
+              allowedChatId: $('tg-chat-id').value.trim(),
+              keepExistingToken: true,
+              keepSessionActive: $('tg-keep-session').checked,
+              testConnection: testConn
+            })
+          });
+          telegramConfig = saved;
+          updateTelegramBadge();
+          closeModal('modal-telegram-config');
+          showToast(saved.enabled
+            ? 'Bot Telegram salvo' + (saved.botUsername ? ' (@' + saved.botUsername + ')' : '') + '!'
+            : 'Bot Telegram salvo (desativado).');
+        } catch (err) {
+          setTgConfigError(err.message);
+          showToast(err.message, 'error');
+        } finally {
+          btnSave.disabled = false;
+          btnTest.disabled = false;
+        }
+      });
+    }
+
+    if ($('btn-tg-clear')) {
+      $('btn-tg-clear').addEventListener('click', async function () {
+        try {
+          telegramConfig = await api('/api/telegram/config', { method: 'DELETE' });
+          updateTelegramBadge();
+          closeModal('modal-telegram-config');
+          showToast('Bot Telegram desconectado e token removido.');
+        } catch (err) {
+          setTgConfigError(err.message);
+          showToast(err.message, 'error');
+        }
+      });
+    }
+
     if ($('btn-fab-coach')) {
       $('btn-fab-coach').addEventListener('click', openCoachDrawer);
     }
@@ -6179,7 +6308,8 @@
     });
 
     setInterval(function () {
-      if (overview && $('auth-screen').hidden && (Date.now() - lastActivityAt) >= 30 * 60 * 1000) {
+      const keepForTelegram = Boolean(telegramConfig && telegramConfig.enabled && telegramConfig.keepSessionActive);
+      if (!keepForTelegram && overview && $('auth-screen').hidden && (Date.now() - lastActivityAt) >= 30 * 60 * 1000) {
         api('/api/auth/lock', { method: 'POST', silent: true }).catch(function () {});
         overviewCache.clear();
         selectedTxIds.clear();
@@ -6188,6 +6318,7 @@
         botHasLoadedCheckIn = false;
         botUserAsked = false;
         aiAgentConfig = null;
+        telegramConfig = null;
         showLockedScreen('unlock', 'Cofre bloqueado automaticamente após 30 minutos de inatividade.');
       }
     }, 30000);
