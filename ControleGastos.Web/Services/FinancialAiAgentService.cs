@@ -648,13 +648,24 @@ public sealed class FinancialAiAgentService
     private async Task<string> CallProviderAsync(AiAgentConfigModel cfg, string systemPrompt, List<(string Role, string Content)> turns, CancellationToken ct)
     {
         AiAgentStatusDto status = BuildStatus(cfg);
-        return status.Provider switch
+        for (int attempt = 0; attempt < 2; attempt++)
         {
-            ProviderGemini => await CallGeminiAsync(status.BaseUrl, cfg.ApiKey.Trim(), status.Model, systemPrompt, turns, ct),
-            ProviderOpenAi => await CallOpenAiAsync(status.BaseUrl, cfg.ApiKey.Trim(), status.Model, systemPrompt, turns, ct),
-            ProviderOllama => await CallOllamaAsync(status.BaseUrl, status.Model, systemPrompt, turns, ct),
-            _ => throw new InvalidOperationException("Provedor de IA offline.")
-        };
+            try
+            {
+                return status.Provider switch
+                {
+                    ProviderGemini => await CallGeminiAsync(status.BaseUrl, cfg.ApiKey.Trim(), status.Model, systemPrompt, turns, ct),
+                    ProviderOpenAi => await CallOpenAiAsync(status.BaseUrl, cfg.ApiKey.Trim(), status.Model, systemPrompt, turns, ct),
+                    ProviderOllama => await CallOllamaAsync(status.BaseUrl, status.Model, systemPrompt, turns, ct),
+                    _ => throw new InvalidOperationException("Provedor de IA offline.")
+                };
+            }
+            catch (InvalidOperationException ex) when (attempt == 0 && (ex.Message.Contains("HTTP 503", StringComparison.Ordinal) || ex.Message.Contains("HTTP 429", StringComparison.Ordinal)))
+            {
+                await Task.Delay(1200, ct);
+            }
+        }
+        throw new InvalidOperationException("Falha ao consultar o provedor de IA.");
     }
 
     private async Task<string> CallGeminiAsync(string baseUrl, string apiKey, string model, string systemPrompt, List<(string Role, string Content)> turns, CancellationToken ct)

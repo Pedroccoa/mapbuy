@@ -32,6 +32,7 @@ public sealed class TelegramBotService : BackgroundService
     private string _activeToken = "";
     private string _activeAllowedChatId = "";
     private bool _activeEnabled;
+    private bool _webhookCleared;
 
     public TelegramBotService(
         VaultRepository repo,
@@ -135,6 +136,7 @@ public sealed class TelegramBotService : BackgroundService
             if (!string.Equals(_activeToken, newToken, StringComparison.Ordinal))
             {
                 _offset = 0;
+                _webhookCleared = false;
             }
             _activeToken = newToken;
             _activeAllowedChatId = (cfg?.AllowedChatId ?? "").Trim();
@@ -142,6 +144,7 @@ public sealed class TelegramBotService : BackgroundService
             if (_activeEnabled)
             {
                 _lastError = null;
+                Console.WriteLine("[Telegram] Bot ativado (aguardando mensagens via long-polling).");
             }
         }
     }
@@ -154,6 +157,7 @@ public sealed class TelegramBotService : BackgroundService
             _activeToken = "";
             _activeAllowedChatId = "";
             _isPolling = false;
+            _webhookCleared = false;
         }
     }
 
@@ -203,15 +207,42 @@ public sealed class TelegramBotService : BackgroundService
                     continue;
                 }
 
-                lock (_sync) _isPolling = true;
+                bool needClearWebhook;
+                lock (_sync)
+                {
+                    _isPolling = true;
+                    needClearWebhook = !_webhookCleared;
+                }
 
-                string url = $"{_apiBaseUrl}/bot{token}/getUpdates?timeout={LongPollTimeoutSeconds}&offset={offset}&allowed_updates=[\"message\",\"callback_query\"]";
-                using HttpResponseMessage resp = await _http.GetAsync(url, stoppingToken);
+                if (needClearWebhook)
+                {
+                    try
+                    {
+                        using HttpResponseMessage whResp = await _http.PostAsJsonAsync(
+                            $"{_apiBaseUrl}/bot{token}/deleteWebhook",
+                            new { drop_pending_updates = false },
+                            stoppingToken);
+                        if (whResp.IsSuccessStatusCode)
+                        {
+                            lock (_sync) _webhookCleared = true;
+                        }
+                    }
+                    catch { }
+                }
+
+                string url = $"{_apiBaseUrl}/bot{token}/getUpdates";
+                using HttpResponseMessage resp = await _http.PostAsJsonAsync(url, new
+                {
+                    timeout = LongPollTimeoutSeconds,
+                    offset,
+                    allowed_updates = new[] { "message", "callback_query" }
+                }, stoppingToken);
                 string body = await resp.Content.ReadAsStringAsync(stoppingToken);
 
                 if (!resp.IsSuccessStatusCode)
                 {
                     string err = Sanitize($"HTTP {(int)resp.StatusCode}: {ExtractTelegramError(body)}", token);
+                    Console.WriteLine($"[Telegram] Erro no getUpdates: {err}");
                     lock (_sync) _lastError = err;
                     await Task.Delay(5000, stoppingToken);
                     continue;
@@ -250,6 +281,7 @@ public sealed class TelegramBotService : BackgroundService
                     _isPolling = false;
                     _lastError = Sanitize(Truncate(ex.Message, 180), tok);
                 }
+                Console.WriteLine($"[Telegram] Excecao no polling: {Sanitize(Truncate(ex.Message, 180), tok)}");
                 try { await Task.Delay(4000, stoppingToken); } catch (OperationCanceledException) { break; }
             }
         }

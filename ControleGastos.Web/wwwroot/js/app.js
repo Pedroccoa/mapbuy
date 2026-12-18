@@ -2962,7 +2962,7 @@
     await loadTelegramConfig();
     setTgConfigError('');
     const cfg = telegramConfig || { enabled: false, hasToken: false, tokenMasked: '', allowedChatId: '', botUsername: '', keepSessionActive: false, isPolling: false, lastError: null };
-    $('tg-enabled').checked = Boolean(cfg.enabled);
+    $('tg-enabled').checked = cfg.hasToken ? Boolean(cfg.enabled) : true;
     $('tg-token').value = '';
     $('tg-token-status').textContent = cfg.hasToken ? '(salvo: ' + cfg.tokenMasked + ' — deixe em branco para manter)' : '(obrigatório ao ativar)';
     $('tg-chat-id').value = cfg.allowedChatId || '';
