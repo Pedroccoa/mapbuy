@@ -2074,11 +2074,16 @@
       const clearBtnHtml = sel.invoiceTransactions.length > 0
         ? '<button type="button" id="btn-clear-invoice" class="btn btn-secondary btn-sm">Limpar Fatura</button>'
         : '';
+      const hasAnyCardTxs = sel.usedLimit > 0 || sel.invoiceTransactions.length > 0 || (sel.futureInvoices && sel.futureInvoices.some(function (f) { return f.count > 0; }));
+      const clearAllBtnHtml = hasAnyCardTxs
+        ? '<button type="button" id="btn-clear-all-invoices" class="btn btn-danger btn-sm">Limpar Todas as Faturas</button>'
+        : '';
 
       $('selected-card-invoice-actions').innerHTML =
         '<div class="inline-actions">' +
           '<button type="button" class="btn btn-secondary btn-sm" data-quick-card-tx="' + escapeHtml(sel.card.id) + '">+ Lançar</button>' +
           clearBtnHtml +
+          clearAllBtnHtml +
           '<button type="button" id="btn-toggle-invoice-paid" class="btn btn-sm ' + (sel.isPaid ? 'btn-secondary' : 'btn-emerald') + '">' +
             (sel.isPaid ? 'Reabrir Fatura' : 'Marcar como Paga') +
           '</button>' +
@@ -2105,6 +2110,35 @@
                     });
                     selectedInvoiceTxIds.clear();
                     offerUndoDeletedTransactions(res.deleted, (res.removed || 0) + ' lançamento(s) removido(s) da fatura de ' + mLabel + '.');
+                    await refreshOverview();
+                  } catch (err) {
+                    showToast(err.message, 'error');
+                  }
+                }
+              }
+            ]
+          );
+        });
+      }
+
+      const clearAllBtn = $('btn-clear-all-invoices');
+      if (clearAllBtn) {
+        clearAllBtn.addEventListener('click', function () {
+          openConfirmModal(
+            'Limpar TODAS as faturas (' + sel.card.name + ')',
+            'Remove TODOS os lançamentos de crédito (todos os meses, passados e futuros) do cartão ' + sel.card.name + '. O cartão, contas, metas, chaves de IA e outros cartões continuam salvos.',
+            [
+              { label: 'Cancelar', className: 'btn btn-secondary' },
+              {
+                label: 'Sim, apagar todas as faturas',
+                className: 'btn btn-danger',
+                onClick: async function () {
+                  try {
+                    const res = await api('/api/cards/' + encodeURIComponent(sel.card.id) + '/invoices-clear-all', {
+                      method: 'POST'
+                    });
+                    selectedInvoiceTxIds.clear();
+                    offerUndoDeletedTransactions(res.deleted, (res.removed || 0) + ' lançamento(s) removido(s) de todas as faturas de ' + sel.card.name + '.');
                     await refreshOverview();
                   } catch (err) {
                     showToast(err.message, 'error');
@@ -5324,19 +5358,26 @@
         openConfirmModal(
           'Separar faturas pelo fechamento',
           'O Velo vai recalcular a fatura (mês) de todas as compras à vista no cartão conforme o dia de fechamento de cada cartão. Compras parceladas não serão alteradas. Continuar?',
-          async function () {
-            try {
-              const res = await api('/api/cards/recalculate-billing-months', { method: 'POST' });
-              if (res.updatedCount > 0) {
-                showToast(res.updatedCount + ' lançamento(s) movido(s) para a fatura correta!');
-                await refreshOverview();
-              } else {
-                showToast('Todas as compras à vista já estão nas faturas corretas pelo dia de fechamento.');
+          [
+            { label: 'Cancelar', className: 'btn btn-secondary' },
+            {
+              label: 'Sim, separar faturas',
+              className: 'btn btn-primary',
+              onClick: async function () {
+                try {
+                  const res = await api('/api/cards/recalculate-billing-months', { method: 'POST' });
+                  if (res.updatedCount > 0) {
+                    showToast(res.updatedCount + ' lançamento(s) movido(s) para a fatura correta!');
+                    await refreshOverview();
+                  } else {
+                    showToast('Todas as compras à vista já estão nas faturas corretas pelo dia de fechamento.');
+                  }
+                } catch (err) {
+                  showToast(err.message, 'error');
+                }
               }
-            } catch (err) {
-              showToast(err.message, 'error');
             }
-          }
+          ]
         );
       });
     }

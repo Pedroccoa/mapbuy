@@ -731,6 +731,32 @@ public static class Program
             }
         });
 
+        app.MapPost("/api/cards/{id}/invoices-clear-all", async (string id, VaultRepository repo) =>
+        {
+            try
+            {
+                List<TransactionModel> removedItems = await repo.MutateAsync(state =>
+                {
+                    if (!state.Cards.Any(c => c.Id == id)) throw new KeyNotFoundException("Cartão não encontrado.");
+                    var removed = state.Transactions
+                        .Where(t => t.Type == "expense" && t.PaymentMethod == "credito" && t.CardId == id)
+                        .ToList();
+                    state.Transactions.RemoveAll(t => t.Type == "expense" && t.PaymentMethod == "credito" && t.CardId == id);
+                    string prefix = id + "_";
+                    foreach (string k in state.PaidInvoices.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList())
+                    {
+                        state.PaidInvoices.Remove(k);
+                    }
+                    return removed;
+                });
+                return Results.Ok(new { removed = removedItems.Count, deleted = removedItems });
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return Results.NotFound(new { error = ex.Message });
+            }
+        });
+
         // --- Reserva de Emergência e Metas ---
 
         app.MapPut("/api/emergency-fund/config", async (EmergencyFundConfigInput input, VaultRepository repo) =>
