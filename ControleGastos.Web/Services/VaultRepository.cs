@@ -26,6 +26,8 @@ public sealed class VaultRepository
 
     public bool IsUnlocked() => _unlockedState is not null && _activeKey is not null && _activeSalt is not null;
 
+    public bool IsTelegramKeepAliveEnabled() => _unlockedState?.Telegram is { Enabled: true, KeepSessionActive: true };
+
     public async Task SetupNewVaultAsync(string password)
     {
         if (string.IsNullOrWhiteSpace(password) || password.Length < 6)

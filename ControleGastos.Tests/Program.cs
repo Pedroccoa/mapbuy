@@ -41,6 +41,7 @@ internal static class Program
         await RunAsyncTest("Agente IA Financeiro (Gemini/Ollama/Fallback) + Confirmação de Ações HTTP E2E", TestFinancialAiAgentAndActionConfirmationE2E);
         await RunAsyncTest("ML Local (Naive Bayes), Assinaturas, Listagem de Modelos, Ações Avançadas e Histórico Criptografado", TestAdvancedAiFeaturesAndLocalMlE2E);
         await RunAsyncTest("Bot Telegram (getMe, /id, bloqueio de terceiros, ação inline + confirmação) HTTP E2E", TestTelegramBotAndInlineConfirmationE2E);
+        await RunAsyncTest("Contas, Recorrências, Tags, Patrimônio Líquido, PWA e Backup Diário HTTP E2E", TestAccountsRecurringNetWorthTagsAndDailyBackupHttpE2E);
 
         Console.WriteLine();
         Console.WriteLine($"Resultado: {_passed} passou(aram), {_failed} falhou(aram).");
@@ -1695,6 +1696,92 @@ internal static class Program
 
             OverviewResponseDto? ov = await client.GetFromJsonAsync<OverviewResponseDto>("/api/overview?month=2026-12", VaultCryptoService.JsonOptions);
             Assert(ov!.MonthTransactions.Any(t => t.Description == "Café expresso" && t.Amount == 12.50m), "Lançamento confirmado no Telegram deve estar salvo no cofre.");
+        }
+        finally
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    private static async Task TestAccountsRecurringNetWorthTagsAndDailyBackupHttpE2E()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "cg_wealth_v2_e2e_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+
+        int port = 5216;
+        WebApplication app = ControleGastos.Web.Program.BuildApp(["--no-browser"], dataDirOverride: tempDir, portOverride: port);
+        await app.StartAsync();
+
+        try
+        {
+            var handler = new HttpClientHandler { UseCookies = true, CookieContainer = new CookieContainer() };
+            using var client = new HttpClient(handler) { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+
+            HttpResponseMessage manifestResp = await client.GetAsync("/manifest.json");
+            Assert(manifestResp.StatusCode == HttpStatusCode.OK, "GET /manifest.json deve retornar 200.");
+
+            HttpResponseMessage setupResp = await client.PostAsJsonAsync("/api/auth/setup", new { password = "SenhaInicial#2026" });
+            setupResp.EnsureSuccessStatusCode();
+            string csrf = JsonDocument.Parse(await setupResp.Content.ReadAsStringAsync()).RootElement.GetProperty("csrfToken").GetString()!;
+
+            using var acc1Req = new HttpRequestMessage(HttpMethod.Post, "/api/accounts")
+            {
+                Content = JsonContent.Create(new { name = "Conta Principal", accountType = "checking", balance = 5000m, color = "#0d9488" })
+            };
+            acc1Req.Headers.Add("X-CSRF-Token", csrf);
+            HttpResponseMessage acc1Resp = await client.SendAsync(acc1Req);
+            acc1Resp.EnsureSuccessStatusCode();
+            string acc1Id = JsonDocument.Parse(await acc1Resp.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
+
+            using var acc2Req = new HttpRequestMessage(HttpMethod.Post, "/api/accounts")
+            {
+                Content = JsonContent.Create(new { name = "Investimentos", accountType = "investment", balance = 1000m, color = "#2563eb" })
+            };
+            acc2Req.Headers.Add("X-CSRF-Token", csrf);
+            HttpResponseMessage acc2Resp = await client.SendAsync(acc2Req);
+            acc2Resp.EnsureSuccessStatusCode();
+            string acc2Id = JsonDocument.Parse(await acc2Resp.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
+
+            using var trReq = new HttpRequestMessage(HttpMethod.Post, "/api/accounts/transfer")
+            {
+                Content = JsonContent.Create(new { fromAccountId = acc1Id, toAccountId = acc2Id, amount = 750m })
+            };
+            trReq.Headers.Add("X-CSRF-Token", csrf);
+            (await client.SendAsync(trReq)).EnsureSuccessStatusCode();
+
+            using var recReq = new HttpRequestMessage(HttpMethod.Post, "/api/recurring")
+            {
+                Content = JsonContent.Create(new { description = "Internet Escritório", amount = 149.90m, type = "expense", categoryId = "cat_moradia", dueDay = 10, paymentMethod = "pix", tags = "#empresa, fixo" })
+            };
+            recReq.Headers.Add("X-CSRF-Token", csrf);
+            (await client.SendAsync(recReq)).EnsureSuccessStatusCode();
+
+            using var payAllReq = new HttpRequestMessage(HttpMethod.Post, "/api/recurring/pay-all")
+            {
+                Content = JsonContent.Create(new { month = "2026-12" })
+            };
+            payAllReq.Headers.Add("X-CSRF-Token", csrf);
+            HttpResponseMessage payAllResp = await client.SendAsync(payAllReq);
+            payAllResp.EnsureSuccessStatusCode();
+            Assert(JsonDocument.Parse(await payAllResp.Content.ReadAsStringAsync()).RootElement.GetProperty("createdCount").GetInt32() == 1,
+                "pay-all deve lançar 1 recorrência pendente.");
+
+            OverviewResponseDto? ov = await client.GetFromJsonAsync<OverviewResponseDto>("/api/overview?month=2026-12", VaultCryptoService.JsonOptions);
+            Assert(ov is not null && ov.NetWorth is not null, "Overview deve retornar NetWorth.");
+            Assert(ov!.NetWorth!.AccountsBalance == 6000m && ov.NetWorth.NetWorth == 6000m, "Patrimônio líquido das duas contas deve somar R$ 6.000,00.");
+            Assert(ov.Accounts!.First(a => a.Id == acc1Id).Balance == 4250m && ov.Accounts!.First(a => a.Id == acc2Id).Balance == 1750m,
+                "Transferência entre contas deve ajustar saldos com precisão.");
+            Assert(ov.RecurringBills!.Count == 1 && ov.RecurringBills[0].PaidInMonth, "Recorrência deve constar como paga em 2026-12.");
+            Assert(ov.MonthTransactions.Count == 1 && ov.MonthTransactions[0].Tags == "empresa, fixo", "Tags devem ser normalizadas sem '#'.");
+
+            string backupsDir = Path.Combine(tempDir, "backups");
+            Assert(Directory.Exists(backupsDir) && Directory.GetFiles(backupsDir, "vault-*.enc").Length == 1,
+                "Snapshot diário criptografado deve ser criado em backups/vault-YYYY-MM-DD.enc.");
         }
         finally
         {

@@ -105,7 +105,7 @@ public static partial class BankStatementImporter
                 _ => suggestedCard ? "card" : "account"
             };
 
-            List<ImportPreviewItemDto> fileItems = BuildPreviewItems(raw, state, effectiveMode);
+            List<ImportPreviewItemDto> fileItems = BuildPreviewItems(raw, state, effectiveMode, detectedBank);
             foreach (ImportPreviewItemDto it in fileItems)
             {
                 if (seenInBatch.Add(it.ExternalId))
@@ -141,15 +141,23 @@ public static partial class BankStatementImporter
     public static List<ImportPreviewItemDto> BuildPreviewItems(
         List<RawImportedTransaction> rawItems,
         VaultState state,
-        string effectiveMode)
+        string effectiveMode,
+        string? detectedBank = null)
     {
-        var existingExtIds = new HashSet<string>(
-            state.Transactions.Where(t => !string.IsNullOrWhiteSpace(t.ExternalId)).Select(t => t.ExternalId!),
-            StringComparer.OrdinalIgnoreCase);
-
-        var existingSignatures = new HashSet<string>(
-            state.Transactions.Select(t => BuildSignature(t.Date, t.BillingMonth, t.Type, t.Amount, t.Description)),
-            StringComparer.Ordinal);
+        var existingByExtId = new Dictionary<string, TransactionModel>(StringComparer.OrdinalIgnoreCase);
+        var existingBySig = new Dictionary<string, TransactionModel>(StringComparer.Ordinal);
+        foreach (TransactionModel t in state.Transactions)
+        {
+            if (!string.IsNullOrWhiteSpace(t.ExternalId) && !existingByExtId.ContainsKey(t.ExternalId!))
+            {
+                existingByExtId[t.ExternalId!] = t;
+            }
+            string tSig = BuildSignature(t.Date, t.BillingMonth, t.Type, t.Amount, t.Description);
+            if (!existingBySig.ContainsKey(tSig))
+            {
+                existingBySig[tSig] = t;
+            }
+        }
 
         string fallbackExpenseCat = state.Categories.FirstOrDefault(c => c.Id == "cat_outros")?.Id
             ?? state.Categories.FirstOrDefault(c => c.Type == "expense")?.Id
@@ -199,6 +207,10 @@ public static partial class BankStatementImporter
                 && !isExpense
                 && IsCreditCardBillPaymentDescription(raw.Description);
 
+            bool isCardRefund = (raw.IsCreditCardOrigin || effectiveMode == "card")
+                && !isExpense
+                && !isBillPayment;
+
             (string catId, string nature, string? matchedRule) = CategorizeByRules(
                 raw.Description, type, state.CategorizationRules, catById,
                 isExpense ? fallbackExpenseCat : fallbackIncomeCat);
@@ -212,7 +224,13 @@ public static partial class BankStatementImporter
                 : raw.ExternalId;
 
             string sig = BuildSignature(dateIso, billingMonth, type, absAmount, raw.Description);
-            bool isDup = existingExtIds.Contains(extId) || existingSignatures.Contains(sig);
+            TransactionModel? matchedExisting = existingByExtId.GetValueOrDefault(extId)
+                ?? existingBySig.GetValueOrDefault(sig);
+            bool canLinkCard = matchedExisting is not null
+                && isExpense
+                && effectiveMode == "card"
+                && string.IsNullOrWhiteSpace(matchedExisting.CardId);
+            bool isDup = matchedExisting is not null && !canLinkCard;
 
             result.Add(new ImportPreviewItemDto(
                 extId,
@@ -230,7 +248,9 @@ public static partial class BankStatementImporter
                 raw.InstallmentTotal,
                 raw.InstallmentGroupId,
                 matchedRule,
-                hasExplicitBilling));
+                hasExplicitBilling,
+                detectedBank,
+                isCardRefund));
         }
 
         return result;
@@ -243,13 +263,20 @@ public static partial class BankStatementImporter
             throw new ArgumentException("Nenhum lançamento selecionado para importação.");
         }
 
-        var existingExtIds = new HashSet<string>(
-            state.Transactions.Where(t => !string.IsNullOrWhiteSpace(t.ExternalId)).Select(t => t.ExternalId!),
-            StringComparer.OrdinalIgnoreCase);
-
-        var existingSignatures = new HashSet<string>(
-            state.Transactions.Select(t => BuildSignature(t.Date, t.BillingMonth, t.Type, t.Amount, t.Description)),
-            StringComparer.Ordinal);
+        var existingByExtId = new Dictionary<string, TransactionModel>(StringComparer.OrdinalIgnoreCase);
+        var existingBySig = new Dictionary<string, TransactionModel>(StringComparer.Ordinal);
+        foreach (TransactionModel t in state.Transactions)
+        {
+            if (!string.IsNullOrWhiteSpace(t.ExternalId) && !existingByExtId.ContainsKey(t.ExternalId!))
+            {
+                existingByExtId[t.ExternalId!] = t;
+            }
+            string tSig = BuildSignature(t.Date, t.BillingMonth, t.Type, t.Amount, t.Description);
+            if (!existingBySig.ContainsKey(tSig))
+            {
+                existingBySig[tSig] = t;
+            }
+        }
 
         int imported = 0;
         int skipped = 0;
@@ -312,16 +339,32 @@ public static partial class BankStatementImporter
             }
 
             string sig = BuildSignature(dateIso, billingMonth, type, amount, desc);
-            if (existingExtIds.Contains(extId) || existingSignatures.Contains(sig))
+            TransactionModel? matchedExisting = existingByExtId.GetValueOrDefault(extId)
+                ?? existingBySig.GetValueOrDefault(sig);
+            if (matchedExisting is not null)
             {
-                skipped++;
+                if (type == "expense" && payment == "credito" && cardId is not null && string.IsNullOrWhiteSpace(matchedExisting.CardId))
+                {
+                    matchedExisting.PaymentMethod = "credito";
+                    matchedExisting.CardId = cardId;
+                    matchedExisting.BillingMonth = billingMonth;
+                    if (!string.IsNullOrWhiteSpace(item.CategoryId))
+                    {
+                        matchedExisting.CategoryId = item.CategoryId;
+                    }
+                    imported++;
+                }
+                else
+                {
+                    skipped++;
+                }
                 continue;
             }
 
             int instTotal = Math.Clamp(item.InstallmentTotal, 1, 48);
             int instNum = Math.Clamp(item.InstallmentNumber, 1, instTotal);
 
-            state.Transactions.Add(new TransactionModel
+            var newTx = new TransactionModel
             {
                 Id = FinanceEngine.GenerateId("tx"),
                 Type = type,
@@ -338,10 +381,11 @@ public static partial class BankStatementImporter
                 InstallmentTotal = instTotal,
                 Notes = "Importado de extrato bancário",
                 ExternalId = extId
-            });
+            };
+            state.Transactions.Add(newTx);
 
-            existingExtIds.Add(extId);
-            existingSignatures.Add(sig);
+            existingByExtId.TryAdd(extId, newTx);
+            existingBySig.TryAdd(sig, newTx);
             imported++;
         }
 

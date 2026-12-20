@@ -17,6 +17,8 @@ public sealed class VaultState
     public FinancialProfileModel Profile { get; set; } = new();
     public AiAgentConfigModel AiAgent { get; set; } = new();
     public TelegramConfigModel Telegram { get; set; } = new();
+    public List<BankAccountModel> Accounts { get; set; } = new();
+    public List<RecurringBillModel> RecurringBills { get; set; } = new();
 }
 
 public sealed class BudgetRuleModel
@@ -72,6 +74,8 @@ public sealed class TransactionModel
     public int InstallmentTotal { get; set; } = 1;
     public string Notes { get; set; } = "";
     public string? ExternalId { get; set; }
+    public string Tags { get; set; } = "";
+    public string? RecurringId { get; set; }
 }
 
 public sealed class GoalModel
@@ -156,6 +160,28 @@ public sealed class TelegramConfigModel
     public bool KeepSessionActive { get; set; }
 }
 
+public sealed class BankAccountModel
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string AccountType { get; set; } = "checking"; // "checking" | "savings" | "investment" | "cash"
+    public decimal Balance { get; set; }
+    public string Color { get; set; } = "#0d9488";
+}
+
+public sealed class RecurringBillModel
+{
+    public string Id { get; set; } = "";
+    public string Description { get; set; } = "";
+    public decimal Amount { get; set; }
+    public string Type { get; set; } = "expense"; // "expense" | "income"
+    public string CategoryId { get; set; } = "";
+    public int DueDay { get; set; } = 10;
+    public string PaymentMethod { get; set; } = "pix";
+    public string Tags { get; set; } = "";
+    public bool Active { get; set; } = true;
+}
+
 // --- DTOs de Entrada (Requests) ---
 
 public sealed record PasswordRequest(string Password);
@@ -175,7 +201,8 @@ public sealed record TransactionInput(
     string? CardId,
     int Installments = 1,
     string? Notes = null,
-    string? BillingMonth = null
+    string? BillingMonth = null,
+    string? Tags = null
 );
 
 public sealed record BudgetRuleInput(int Essenciais, int EstiloVida, int MetasDividas);
@@ -229,6 +256,23 @@ public sealed record CategorizationRuleInput(string Keyword, string CategoryId, 
 public sealed record BatchUpdateTransactionsInput(List<string> Ids, string? CategoryId, string? Nature);
 
 public sealed record BatchDeleteTransactionsInput(List<string> Ids);
+
+public sealed record BankAccountInput(string Name, string AccountType, decimal Balance, string? Color = null);
+
+public sealed record AccountTransferInput(string FromAccountId, string ToAccountId, decimal Amount);
+
+public sealed record RecurringBillInput(
+    string Description,
+    decimal Amount,
+    string Type,
+    string CategoryId,
+    int DueDay,
+    string PaymentMethod = "pix",
+    string? Tags = null,
+    bool Active = true
+);
+
+public sealed record RecurringBillPayInput(string? Month = null);
 
 public sealed record PluggyCredentialsInput(string ClientId, string ClientSecret, bool TestConnection = false);
 
@@ -433,7 +477,9 @@ public sealed record ImportPreviewItemDto(
     int InstallmentTotal,
     string? InstallmentGroupId,
     string? MatchedRule,
-    bool HasExplicitBillingMonth = false
+    bool HasExplicitBillingMonth = false,
+    string? DetectedBank = null,
+    bool IsCardRefund = false
 );
 
 public sealed record ImportPreviewResponseDto(
@@ -600,6 +646,25 @@ public sealed record BotReplyDto(
     List<AgentPendingActionDto>? ProposedActions = null
 );
 
+public sealed record RecurringBillStatusDto(
+    RecurringBillModel Bill,
+    bool PaidInMonth,
+    string? PaidTransactionId,
+    string DueDateIso,
+    bool IsOverdue
+);
+
+public sealed record NetWorthSummaryDto(
+    decimal AccountsBalance,
+    decimal EmergencyFundBalance,
+    decimal GoalsBalance,
+    decimal TotalAssets,
+    decimal LoansDebt,
+    decimal FutureCardsDebt,
+    decimal TotalLiabilities,
+    decimal NetWorth
+);
+
 public sealed record OverviewResponseDto(
     string MonthKey,
     string MonthLabel,
@@ -623,5 +688,8 @@ public sealed record OverviewResponseDto(
     FinancialProfileModel Profile,
     SavingsPlanDto SavingsPlan,
     string SuggestedActiveMonth,
-    List<string> ActiveMonths
+    List<string> ActiveMonths,
+    List<BankAccountModel>? Accounts = null,
+    List<RecurringBillStatusDto>? RecurringBills = null,
+    NetWorthSummaryDto? NetWorth = null
 );

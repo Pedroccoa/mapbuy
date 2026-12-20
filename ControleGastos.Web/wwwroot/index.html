@@ -3,9 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0d9488" />
   <title>Velo — Gestão Financeira Privada</title>
-  <link rel="stylesheet" href="css/styles.css?v=20261203m" />
-  <script src="js/app.js?v=20261203m" defer></script>
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="css/styles.css?v=20261219v2" />
+  <script src="js/app.js?v=20261219v2" defer></script>
+  <script src="js/wealth.js?v=20261219v2" defer></script>
 </head>
 <body>
   <div class="space-backdrop" aria-hidden="true">
@@ -275,6 +279,32 @@
             <div class="card">
               <div class="card-header">
                 <div>
+                  <h2 class="card-title">Patrimônio Líquido &amp; Balanço</h2>
+                  <p class="card-subtitle">Ativos acumulados (contas, reserva e metas) frente aos passivos (cartões e empréstimos)</p>
+                </div>
+              </div>
+              <div id="net-worth-widget"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Contas &amp; Carteiras</h2>
+                  <p class="card-subtitle">Saldos reais disponíveis por instituição</p>
+                </div>
+                <div class="inline-actions">
+                  <button type="button" id="btn-transfer-accounts" class="btn btn-secondary btn-sm" hidden>Transferir</button>
+                  <button type="button" id="btn-add-account" class="btn btn-primary btn-sm">+ Conta</button>
+                </div>
+              </div>
+              <div id="accounts-widget"></div>
+            </div>
+          </div>
+
+          <div class="grid-asymmetric">
+            <div class="card">
+              <div class="card-header">
+                <div>
                   <h2 class="card-title">Saúde Financeira</h2>
                   <p class="card-subtitle">Resumo rápido de como estão suas contas no mês</p>
                 </div>
@@ -340,14 +370,30 @@
             </div>
           </div>
 
-          <div class="card mt-18">
-            <div class="card-header">
-              <div>
-                <h2 class="card-title">Próximos Vencimentos do Mês</h2>
-                <p class="card-subtitle">Faturas de cartão e parcelas de empréstimos ordenadas por dia de vencimento</p>
+          <div class="grid-2 mt-18">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Contas Recorrentes &amp; Assinaturas</h2>
+                  <p class="card-subtitle">Controle automático de fixas com baixa em 1 clique no mês</p>
+                </div>
+                <div class="inline-actions">
+                  <button type="button" id="btn-pay-all-recurring" class="btn btn-emerald btn-sm" hidden>Lançar Pendentes</button>
+                  <button type="button" id="btn-add-recurring" class="btn btn-primary btn-sm">+ Recorrência</button>
+                </div>
               </div>
+              <div id="recurring-bills-widget"></div>
             </div>
-            <div id="dashboard-upcoming-bills"></div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Próximos Vencimentos do Mês</h2>
+                  <p class="card-subtitle">Faturas de cartão e parcelas de empréstimos ordenadas por dia de vencimento</p>
+                </div>
+              </div>
+              <div id="dashboard-upcoming-bills"></div>
+            </div>
           </div>
         </section>
 
@@ -366,7 +412,7 @@
             </div>
 
             <div class="tx-toolbar-main">
-              <input type="search" id="filter-search" class="input" placeholder="Buscar gasto ou receita..." />
+              <input type="search" id="filter-search" class="input" placeholder="Buscar gasto, receita ou #tag..." />
               <div class="chip-bar" id="tx-quick-chips" role="group" aria-label="Filtros rápidos">
                 <button type="button" class="chip active" data-chip="all">Todos</button>
                 <button type="button" class="chip" data-chip="income">Receitas</button>
@@ -575,6 +621,7 @@
               </div>
               <button type="button" id="btn-new-goal" class="btn btn-primary btn-sm">+ Nova Meta</button>
             </div>
+            <div id="goals-summary-bar" class="goals-summary-grid" hidden></div>
             <div id="goals-grid" class="goals-grid"></div>
           </div>
         </section>
@@ -867,6 +914,30 @@
               </div>
             </div>
           </div>
+
+          <div id="loan-projection-card" class="card mt-18" hidden>
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Projeção de Pagamento dos Empréstimos</h2>
+                <p class="card-subtitle">Cronograma mês a mês considerando parcelas atuais e a amortização extra simulada acima</p>
+              </div>
+              <span id="loan-projection-eta-badge" class="badge badge-projected"></span>
+            </div>
+            <div class="table-wrap">
+              <table class="compact-table">
+                <thead>
+                  <tr>
+                    <th>Mês</th>
+                    <th class="num">Pagamento no Mês</th>
+                    <th class="num">Juros Estimados</th>
+                    <th class="num">Saldo Restante</th>
+                    <th>Marcos / Quitação</th>
+                  </tr>
+                </thead>
+                <tbody id="loan-projection-body"></tbody>
+              </table>
+            </div>
+          </div>
         </section>
 
         <!-- 8. BOT & PROJEÇÃO SALARIAL -->
@@ -1079,6 +1150,10 @@
                   </label>
                 </div>
                 <div class="form-group full">
+                  <label for="tx-tags">Tags / Centro de custo (opcional — separe por vírgula)</label>
+                  <input type="text" id="tx-tags" class="input" maxlength="120" placeholder="Ex: viagem, empresa, reembolso" />
+                </div>
+                <div class="form-group full">
                   <label for="tx-notes">Observações (opcional)</label>
                   <input type="text" id="tx-notes" class="input" maxlength="240" placeholder="Detalhes extras..." />
                 </div>
@@ -1237,6 +1312,7 @@
             <label for="goal-deadline">Prazo desejado (opcional)</label>
             <input type="date" id="goal-deadline" class="input" />
           </div>
+          <div id="goal-recommendation-box" class="form-group full preview-box goal-rec-box" hidden></div>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" data-close-modal="modal-goal">Cancelar</button>
@@ -1347,6 +1423,7 @@
             <label for="aporte-amount">Valor (R$) — positivo para guardar, negativo para resgatar</label>
             <input type="number" id="aporte-amount" class="input" step="0.01" required />
           </div>
+          <div id="aporte-suggestion-box" class="form-group full preview-box goal-rec-box" hidden></div>
           <div class="form-group full">
             <label class="checkbox-row">
               <input type="checkbox" id="aporte-create-tx" checked />
@@ -1609,6 +1686,139 @@
     <div id="coach-drawer-body" class="coach-drawer-body"></div>
   </aside>
 
+  <!-- MODAL: CONTA BANCÁRIA / CARTEIRA -->
+  <div id="modal-account" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-account-title">
+    <div class="modal-card modal-narrow">
+      <div class="modal-header">
+        <h2 id="modal-account-title" class="modal-title">Nova Conta ou Carteira</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-account" aria-label="Fechar">×</button>
+      </div>
+      <form id="form-account">
+        <input type="hidden" id="account-id" />
+        <div class="form-grid">
+          <div class="form-group full">
+            <label for="account-name">Nome da conta / instituição</label>
+            <input type="text" id="account-name" class="input" maxlength="60" placeholder="Ex: Conta Itaú, Conta Nubank, Carteira..." required />
+          </div>
+          <div class="form-group">
+            <label for="account-type">Tipo</label>
+            <select id="account-type" class="select">
+              <option value="checking">Conta Corrente</option>
+              <option value="savings">Poupança / Caixinha</option>
+              <option value="investment">Investimentos</option>
+              <option value="cash">Dinheiro / Carteira</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="account-balance">Saldo atual (R$)</label>
+            <input type="number" id="account-balance" class="input" step="0.01" value="0" required />
+          </div>
+          <div class="form-group full">
+            <label for="account-color">Cor identificadora</label>
+            <select id="account-color" class="select">
+              <option value="#0d9488">Teal Velo</option>
+              <option value="#7c3aed">Violeta (Nubank)</option>
+              <option value="#f97316">Laranja (Itaú / Inter)</option>
+              <option value="#2563eb">Azul (Mercado Pago / Caixa)</option>
+              <option value="#059669">Esmeralda</option>
+              <option value="#e11d48">Rubi (Santander / Bradesco)</option>
+              <option value="#64748b">Grafite</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-account">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar Conta</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: TRANSFERÊNCIA ENTRE CONTAS -->
+  <div id="modal-transfer" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-transfer-title">
+    <div class="modal-card modal-narrow">
+      <div class="modal-header">
+        <h2 id="modal-transfer-title" class="modal-title">Transferir entre Contas</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-transfer" aria-label="Fechar">×</button>
+      </div>
+      <form id="form-transfer">
+        <div class="form-grid">
+          <div class="form-group full">
+            <label for="transfer-from">De (Origem)</label>
+            <select id="transfer-from" class="select" required></select>
+          </div>
+          <div class="form-group full">
+            <label for="transfer-to">Para (Destino)</label>
+            <select id="transfer-to" class="select" required></select>
+          </div>
+          <div class="form-group full">
+            <label for="transfer-amount">Valor (R$)</label>
+            <input type="number" id="transfer-amount" class="input" min="0.01" step="0.01" required />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-transfer">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Confirmar Transferência</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: CONTA RECORRENTE -->
+  <div id="modal-recurring" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-recurring-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-recurring-title" class="modal-title">Nova Conta ou Receita Recorrente</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-recurring" aria-label="Fechar">×</button>
+      </div>
+      <form id="form-recurring">
+        <input type="hidden" id="rec-id" />
+        <div class="form-grid">
+          <div class="form-group full">
+            <label for="rec-description">Descrição</label>
+            <input type="text" id="rec-description" class="input" maxlength="100" placeholder="Ex: Aluguel, Internet Fibra, Salário, Academia..." required />
+          </div>
+          <div class="form-group">
+            <label for="rec-type">Tipo</label>
+            <select id="rec-type" class="select">
+              <option value="expense">Despesa Fixa</option>
+              <option value="income">Receita Fixa</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="rec-amount">Valor mensal (R$)</label>
+            <input type="number" id="rec-amount" class="input" min="0.01" step="0.01" required />
+          </div>
+          <div class="form-group">
+            <label for="rec-category">Categoria</label>
+            <select id="rec-category" class="select"></select>
+          </div>
+          <div class="form-group">
+            <label for="rec-due">Dia de vencimento (1 a 31)</label>
+            <input type="number" id="rec-due" class="input" min="1" max="31" value="10" required />
+          </div>
+          <div class="form-group">
+            <label for="rec-payment">Meio de pagamento</label>
+            <select id="rec-payment" class="select">
+              <option value="pix">Pix</option>
+              <option value="debito">Débito</option>
+              <option value="dinheiro">Dinheiro</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="rec-tags">Tags (opcional)</label>
+            <input type="text" id="rec-tags" class="input" maxlength="80" placeholder="Ex: fixo, casa" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-recurring">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar Recorrência</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="chart-tooltip" class="chart-floating-tooltip" hidden></div>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 </body>
 </html>

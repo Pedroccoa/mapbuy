@@ -204,6 +204,33 @@ public static class VaultCryptoService
         if (File.Exists(path))
         {
             File.Copy(path, path + ".bak", overwrite: true);
+
+            if (!string.IsNullOrEmpty(dir))
+            {
+                try
+                {
+                    string backupsDir = Path.Combine(dir, "backups");
+                    Directory.CreateDirectory(backupsDir);
+                    string dailyBackupPath = Path.Combine(backupsDir, $"vault-{DateTime.UtcNow:yyyy-MM-dd}.enc");
+                    if (!File.Exists(dailyBackupPath))
+                    {
+                        File.Copy(path, dailyBackupPath, overwrite: false);
+                    }
+
+                    string[] oldFiles = Directory.GetFiles(backupsDir, "vault-*.enc")
+                        .OrderByDescending(static f => f, StringComparer.Ordinal)
+                        .Skip(15)
+                        .ToArray();
+                    foreach (string old in oldFiles)
+                    {
+                        File.Delete(old);
+                    }
+                }
+                catch
+                {
+                    // Snapshot secundario nao deve bloquear a escrita atomica principal
+                }
+            }
         }
         File.Move(tempPath, path, overwrite: true);
     }

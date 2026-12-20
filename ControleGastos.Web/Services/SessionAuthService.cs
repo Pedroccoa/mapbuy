@@ -21,7 +21,9 @@ public sealed class SessionAuthService
     private readonly ConcurrentDictionary<string, SessionEntry> _sessions = new(StringComparer.Ordinal);
     private readonly object _attemptLock = new();
     private int _failedAttempts;
+    private int _lockoutEscalationLevel;
     private DateTimeOffset? _lockoutUntil;
+    private volatile bool _allSessionsExpired;
 
     public SessionEntry CreateSession()
     {
@@ -37,6 +39,7 @@ public sealed class SessionAuthService
         };
 
         _sessions[sessionToken] = entry;
+        _allSessionsExpired = false;
         return entry;
     }
 
@@ -52,6 +55,11 @@ public sealed class SessionAuthService
         if (entry.ExpiresAt <= DateTimeOffset.UtcNow)
         {
             _sessions.TryRemove(sessionToken, out _);
+            CleanupExpired();
+            if (_sessions.IsEmpty)
+            {
+                _allSessionsExpired = true;
+            }
             return null;
         }
 
@@ -99,7 +107,14 @@ public sealed class SessionAuthService
             _failedAttempts++;
             if (_failedAttempts >= MaxFailedAttempts)
             {
-                _lockoutUntil = DateTimeOffset.UtcNow.Add(LockoutDuration);
+                TimeSpan duration = _lockoutEscalationLevel switch
+                {
+                    0 => LockoutDuration,               // 30s
+                    1 => TimeSpan.FromMinutes(2),       // 2m
+                    _ => TimeSpan.FromMinutes(5)        // 5m
+                };
+                _lockoutEscalationLevel = Math.Min(_lockoutEscalationLevel + 1, 5);
+                _lockoutUntil = DateTimeOffset.UtcNow.Add(duration);
             }
         }
     }
@@ -109,19 +124,39 @@ public sealed class SessionAuthService
         lock (_attemptLock)
         {
             _failedAttempts = 0;
+            _lockoutEscalationLevel = 0;
             _lockoutUntil = null;
         }
+    }
+
+    public bool ConsumeExpiredAllSessionsSignal()
+    {
+        CleanupExpired();
+        if (_allSessionsExpired && _sessions.IsEmpty)
+        {
+            _allSessionsExpired = false;
+            return true;
+        }
+        return false;
     }
 
     private void CleanupExpired()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
+        bool removedAny = false;
         foreach (KeyValuePair<string, SessionEntry> kv in _sessions)
         {
             if (kv.Value.ExpiresAt <= now)
             {
-                _sessions.TryRemove(kv.Key, out _);
+                if (_sessions.TryRemove(kv.Key, out _))
+                {
+                    removedAny = true;
+                }
             }
+        }
+        if (removedAny && _sessions.IsEmpty)
+        {
+            _allSessionsExpired = true;
         }
     }
 

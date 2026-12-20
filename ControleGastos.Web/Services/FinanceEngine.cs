@@ -360,6 +360,18 @@ public static partial class FinanceEngine
         state.PaidInvoices[$"card_nubank_{mPrev1}"] = true;
         state.PaidInvoices[$"card_itau_{mPrev1}"] = true;
 
+        state.Accounts =
+        [
+            new BankAccountModel { Id = "acc_nu", Name = "Conta Nubank", AccountType = "checking", Balance = 3450.00m, Color = "#7c3aed" },
+            new BankAccountModel { Id = "acc_itau", Name = "Conta Itaú", AccountType = "checking", Balance = 1820.50m, Color = "#f97316" }
+        ];
+
+        state.RecurringBills =
+        [
+            new RecurringBillModel { Id = "rec_internet", Description = "Internet Fibra 600Mb", Amount = 129.90m, Type = "expense", CategoryId = "cat_moradia", DueDay = 10, PaymentMethod = "pix", Tags = "casa, fixo", Active = true },
+            new RecurringBillModel { Id = "rec_energia", Description = "Conta de Energia", Amount = 215.00m, Type = "expense", CategoryId = "cat_moradia", DueDay = 15, PaymentMethod = "pix", Tags = "casa", Active = true }
+        ];
+
         return state;
     }
 
@@ -424,10 +436,13 @@ public static partial class FinanceEngine
         state.AiAgent ??= new AiAgentConfigModel();
         state.AiAgent.SavedHistory ??= [];
         state.Telegram ??= new TelegramConfigModel();
+        state.Accounts ??= [];
+        state.RecurringBills ??= [];
 
         foreach (TransactionModel tx in state.Transactions)
         {
             tx.BillingMonth = NormalizeFlexibleMonth(tx.BillingMonth, tx.Date);
+            tx.Tags = NormalizeTags(tx.Tags);
         }
         foreach (LoanModel loan in state.Loans)
         {
@@ -506,6 +521,7 @@ public static partial class FinanceEngine
 
         string notes = (input.Notes ?? "").Trim();
         if (notes.Length > 240) notes = notes[..240];
+        string tags = NormalizeTags(input.Tags);
 
         if (type == "expense" && payment == "credito")
         {
@@ -540,7 +556,8 @@ public static partial class FinanceEngine
                     InstallmentGroupId = groupId,
                     InstallmentNumber = i + 1,
                     InstallmentTotal = count,
-                    Notes = notes
+                    Notes = notes,
+                    Tags = tags
                 });
             }
             return list;
@@ -564,7 +581,8 @@ public static partial class FinanceEngine
                 InstallmentGroupId = null,
                 InstallmentNumber = 1,
                 InstallmentTotal = 1,
-                Notes = notes
+                Notes = notes,
+                Tags = tags
             }
         ];
     }
@@ -1657,6 +1675,9 @@ public static partial class FinanceEngine
         SavingsPlanDto savingsPlan = BuildSavingsPlan(state, mKey, GetCachedSummary, txByMonth, futureProjection, ef, missing);
         List<string> activeMonths = GetActiveMonths(state);
         string suggestedActiveMonth = ResolveSuggestedActiveMonth(state, mKey, activeMonths);
+        List<GoalSummaryDto> goals = GetGoalsSummary(state);
+        List<RecurringBillStatusDto> recurring = BuildRecurringBillsStatus(state, mKey, monthTxs);
+        NetWorthSummaryDto netWorth = BuildNetWorthSummary(state, ef, goals, loans, cards);
 
         return new OverviewResponseDto(
             mKey,
@@ -1671,7 +1692,7 @@ public static partial class FinanceEngine
             cards,
             futureProjection,
             ef,
-            GetGoalsSummary(state),
+            goals,
             cashflow,
             health,
             state.CategorizationRules,
@@ -1681,7 +1702,183 @@ public static partial class FinanceEngine
             state.Profile ?? new FinancialProfileModel(),
             savingsPlan,
             suggestedActiveMonth,
-            activeMonths);
+            activeMonths,
+            state.Accounts.ToList(),
+            recurring,
+            netWorth);
+    }
+
+    public static string NormalizeTags(string? rawTags)
+    {
+        if (string.IsNullOrWhiteSpace(rawTags)) return "";
+        string[] parts = rawTags.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var unique = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string p in parts)
+        {
+            string clean = p.Trim().TrimStart('#').Trim();
+            if (string.IsNullOrEmpty(clean)) continue;
+            if (clean.Length > 24) clean = clean[..24];
+            if (seen.Add(clean))
+            {
+                unique.Add(clean);
+                if (unique.Count >= 6) break;
+            }
+        }
+        return string.Join(", ", unique);
+    }
+
+    public static BankAccountModel ValidateAndBuildBankAccount(string id, BankAccountInput input)
+    {
+        string name = (input.Name ?? "").Trim();
+        if (string.IsNullOrEmpty(name) || name.Length > 60)
+        {
+            throw new ArgumentException("O nome da conta deve ter entre 1 e 60 caracteres.");
+        }
+        string type = input.AccountType is "checking" or "savings" or "investment" or "cash"
+            ? input.AccountType
+            : "checking";
+        if (Math.Abs(input.Balance) > 999_999_999m)
+        {
+            throw new ArgumentException("Saldo fora do limite permitido.");
+        }
+        string color = !string.IsNullOrWhiteSpace(input.Color) && input.Color.Trim().StartsWith('#') && input.Color.Trim().Length <= 9
+            ? input.Color.Trim()
+            : "#0d9488";
+
+        return new BankAccountModel
+        {
+            Id = id,
+            Name = name,
+            AccountType = type,
+            Balance = RoundCents(input.Balance),
+            Color = color
+        };
+    }
+
+    public static RecurringBillModel ValidateAndBuildRecurringBill(string id, RecurringBillInput input, List<CategoryModel> categories)
+    {
+        string desc = (input.Description ?? "").Trim();
+        if (string.IsNullOrEmpty(desc) || desc.Length > 100)
+        {
+            throw new ArgumentException("A descrição da recorrência deve ter entre 1 e 100 caracteres.");
+        }
+        if (input.Amount <= 0m || input.Amount > 999_999_999m)
+        {
+            throw new ArgumentException("O valor da recorrência deve ser maior que zero.");
+        }
+        string type = input.Type == "income" ? "income" : "expense";
+        if (!categories.Any(c => c.Id == input.CategoryId && c.Type == type))
+        {
+            throw new ArgumentException("Categoria inválida para o tipo da recorrência.");
+        }
+        string pay = input.PaymentMethod is "pix" or "debito" or "dinheiro" ? input.PaymentMethod : "pix";
+        int dueDay = Math.Clamp(input.DueDay, 1, 31);
+
+        return new RecurringBillModel
+        {
+            Id = id,
+            Description = desc,
+            Amount = RoundCents(input.Amount),
+            Type = type,
+            CategoryId = input.CategoryId,
+            DueDay = dueDay,
+            PaymentMethod = pay,
+            Tags = NormalizeTags(input.Tags),
+            Active = input.Active
+        };
+    }
+
+    public static List<RecurringBillStatusDto> BuildRecurringBillsStatus(VaultState state, string monthKey, List<TransactionModel>? monthTxs = null)
+    {
+        string mKey = NormalizeMonthKey(monthKey);
+        List<TransactionModel> txs = monthTxs ?? GetMonthTransactions(state, mKey);
+        TryParseMonthKey(mKey, out int y, out int m);
+        int maxDay = DateTime.DaysInMonth(y, m);
+        string todayIso = DateOnly.FromDateTime(DateTime.Now).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        var result = new List<RecurringBillStatusDto>(state.RecurringBills.Count);
+        foreach (RecurringBillModel bill in state.RecurringBills.Where(b => b.Active).OrderBy(b => b.DueDay))
+        {
+            int day = Math.Min(Math.Clamp(bill.DueDay, 1, 31), maxDay);
+            string dueIso = $"{y:D4}-{m:D2}-{day:D2}";
+            TransactionModel? matched = txs.FirstOrDefault(tx =>
+                tx.RecurringId == bill.Id ||
+                (tx.Type == bill.Type && string.Equals(tx.Description, bill.Description, StringComparison.OrdinalIgnoreCase)));
+            bool paid = matched is not null;
+            bool overdue = !paid && string.CompareOrdinal(dueIso, todayIso) < 0;
+            result.Add(new RecurringBillStatusDto(bill, paid, matched?.Id, dueIso, overdue));
+        }
+        return result;
+    }
+
+    public static TransactionModel PayRecurringBillInMonth(VaultState state, string billId, string? monthKey)
+    {
+        RecurringBillModel bill = state.RecurringBills.FirstOrDefault(b => b.Id == billId)
+            ?? throw new KeyNotFoundException("Conta recorrente não encontrada.");
+        string mKey = NormalizeMonthKey(monthKey);
+        List<TransactionModel> monthTxs = GetMonthTransactions(state, mKey);
+        TransactionModel? existing = monthTxs.FirstOrDefault(tx =>
+            tx.RecurringId == bill.Id ||
+            (tx.Type == bill.Type && string.Equals(tx.Description, bill.Description, StringComparison.OrdinalIgnoreCase)));
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        TryParseMonthKey(mKey, out int y, out int m);
+        int day = Math.Min(Math.Clamp(bill.DueDay, 1, 31), DateTime.DaysInMonth(y, m));
+        string catId = state.Categories.Any(c => c.Id == bill.CategoryId && c.Type == bill.Type)
+            ? bill.CategoryId
+            : state.Categories.First(c => c.Type == bill.Type).Id;
+
+        var tx = new TransactionModel
+        {
+            Id = GenerateId("tx"),
+            Type = bill.Type,
+            Description = bill.Description,
+            Amount = RoundCents(bill.Amount),
+            Date = $"{y:D4}-{m:D2}-{day:D2}",
+            BillingMonth = mKey,
+            CategoryId = catId,
+            Nature = "fixa",
+            PaymentMethod = bill.PaymentMethod,
+            CardId = null,
+            InstallmentNumber = 1,
+            InstallmentTotal = 1,
+            Notes = "Gerado de conta recorrente",
+            Tags = NormalizeTags(bill.Tags),
+            RecurringId = bill.Id
+        };
+        state.Transactions.Add(tx);
+        return tx;
+    }
+
+    public static NetWorthSummaryDto BuildNetWorthSummary(
+        VaultState state,
+        EmergencyFundSummaryDto ef,
+        List<GoalSummaryDto> goals,
+        LoansOverviewDto loans,
+        List<CardSummaryDto> cards)
+    {
+        decimal accountsBal = RoundCents(state.Accounts.Sum(a => a.Balance));
+        decimal efBal = RoundCents(ef.CurrentAmount);
+        decimal goalsBal = RoundCents(goals.Sum(g => g.CurrentAmount));
+        decimal totalAssets = RoundCents(accountsBal + efBal + goalsBal);
+
+        decimal loansDebt = RoundCents(loans.TotalRemainingDebt);
+        decimal cardsDebt = RoundCents(cards.Sum(c => c.UsedLimit));
+        decimal totalLiabilities = RoundCents(loansDebt + cardsDebt);
+
+        return new NetWorthSummaryDto(
+            accountsBal,
+            efBal,
+            goalsBal,
+            totalAssets,
+            loansDebt,
+            cardsDebt,
+            totalLiabilities,
+            RoundCents(totalAssets - totalLiabilities));
     }
 
     public static string ExportTransactionsCsv(VaultState state, string? monthKey)

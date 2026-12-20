@@ -781,6 +781,7 @@
     else if (activeView === 'banks') renderBanksView();
     else if (activeView === 'loans') renderLoansView();
     else if (activeView === 'advisor') renderAdvisorView();
+    document.dispatchEvent(new CustomEvent('mapbuy:rendered'));
   }
 
   function renderDeltaPill(deltaPct, invertSemantic) {
@@ -1187,16 +1188,30 @@
 
   function bindChartDetail(container, selector, defaultText, getText) {
     const bar = container.querySelector('.chart-detail-bar');
-    if (!bar) return;
-    bar.textContent = defaultText;
+    const tip = $('chart-tooltip');
+    if (bar) bar.textContent = defaultText;
     container.onmouseover = function (ev) {
       const target = ev.target && ev.target.closest ? ev.target.closest(selector) : null;
       if (target && container.contains(target)) {
-        bar.textContent = getText(target);
+        const txt = getText(target);
+        if (bar) bar.textContent = txt;
+        if (tip && txt) {
+          tip.textContent = txt;
+          tip.hidden = false;
+        }
+      }
+    };
+    container.onmousemove = function (ev) {
+      if (tip && !tip.hidden) {
+        const x = Math.min(window.innerWidth - 280, ev.clientX + 14);
+        const y = Math.max(12, ev.clientY - 36);
+        tip.style.left = x + 'px';
+        tip.style.top = y + 'px';
       }
     };
     container.onmouseleave = function () {
-      bar.textContent = defaultText;
+      if (bar) bar.textContent = defaultText;
+      if (tip) tip.hidden = true;
     };
   }
 
@@ -1222,6 +1237,7 @@
       const dash = fraction * circumference;
       const gap = Math.max(0, circumference - dash);
       const s = {
+        id: it.category.id,
         name: it.category.name,
         color: it.category.color || '#64748b',
         spent: it.spent,
@@ -1240,13 +1256,14 @@
         ' fill="none" stroke="' + escapeHtml(s.color) + '" stroke-width="' + strokeWidth + '"' +
         ' stroke-dasharray="' + s.dash.toFixed(2) + ' ' + s.gap.toFixed(2) + '"' +
         ' stroke-dashoffset="' + s.offset.toFixed(2) + '"' +
-        ' data-detail="' + escapeHtml(s.name + ': ' + formatCurrency(s.spent) + ' (' + s.pct + '%)') + '" />'
+        ' data-cat-id="' + escapeHtml(s.id) + '"' +
+        ' data-detail="' + escapeHtml(s.name + ': ' + formatCurrency(s.spent) + ' (' + s.pct + '%) — clique para filtrar') + '" />'
       );
     }).join('');
 
     const legendHtml = slices.slice(0, 7).map(function (s) {
       return (
-        '<div class="donut-legend-item">' +
+        '<div class="donut-legend-item" data-cat-id="' + escapeHtml(s.id) + '" title="Clique para filtrar lançamentos desta categoria">' +
           '<svg class="donut-dot-svg" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="' + escapeHtml(s.color) + '" /></svg>' +
           '<span class="donut-legend-name">' + escapeHtml(s.name) + '</span>' +
           '<span class="donut-legend-val">' + escapeHtml(formatCurrency(s.spent)) + '<span class="donut-pct-pill">' + s.pct + '%</span></span>' +
@@ -1268,9 +1285,23 @@
       '</div>' +
       '<div class="chart-detail-bar"></div>';
 
-    bindChartDetail(container, '.donut-slice', 'Passe o mouse sobre uma fatia para inspecionar.', function (el) {
+    bindChartDetail(container, '.donut-slice', 'Passe o mouse sobre uma fatia ou clique para filtrar os lançamentos.', function (el) {
       return el.getAttribute('data-detail') || '';
     });
+
+    container.onclick = function (ev) {
+      const target = ev.target && ev.target.closest ? ev.target.closest('[data-cat-id]') : null;
+      if (!target) return;
+      const catId = target.getAttribute('data-cat-id');
+      if (!catId) return;
+      const tip = $('chart-tooltip');
+      if (tip) tip.hidden = true;
+      filters.category = catId;
+      filters.type = 'all';
+      if ($('filter-category')) $('filter-category').value = catId;
+      if ($('filter-type')) $('filter-type').value = 'all';
+      switchView('transactions');
+    };
   }
 
   function renderCashflowChart(container, history) {
@@ -1325,8 +1356,8 @@
       const detail = d.label + ' — Receitas: ' + formatCurrency(d.income) + ' | Despesas: ' + formatCurrency(d.expense) + ' | Saldo: ' + formatCurrency(d.balance);
 
       barsSvg.push(
-        '<rect class="cf-bar cf-bar-income" x="' + incX.toFixed(1) + '" y="' + incY.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + incH.toFixed(1) + '" rx="6" fill="url(#velo-grad-inc)" data-detail="' + escapeHtml(detail) + '" />' +
-        '<rect class="cf-bar cf-bar-expense" x="' + expX.toFixed(1) + '" y="' + expY.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + expH.toFixed(1) + '" rx="6" fill="url(#velo-grad-exp)" data-detail="' + escapeHtml(detail) + '" />' +
+        '<rect class="cf-bar cf-bar-income" x="' + incX.toFixed(1) + '" y="' + incY.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + incH.toFixed(1) + '" rx="6" fill="url(#velo-grad-inc)" data-month-key="' + escapeHtml(d.monthKey || '') + '" data-detail="' + escapeHtml(detail) + '" />' +
+        '<rect class="cf-bar cf-bar-expense" x="' + expX.toFixed(1) + '" y="' + expY.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + expH.toFixed(1) + '" rx="6" fill="url(#velo-grad-exp)" data-month-key="' + escapeHtml(d.monthKey || '') + '" data-detail="' + escapeHtml(detail) + '" />' +
         '<text x="' + centerX.toFixed(1) + '" y="' + (height - 10) + '" text-anchor="middle" class="chart-axis-text">' + escapeHtml(d.label) + '</text>'
       );
 
@@ -1529,14 +1560,14 @@
     const cardMap = {};
     overview.cards.forEach(function (cs) { cardMap[cs.card.id] = cs.card; });
 
-    const q = filters.search.trim().toLowerCase();
+    const q = filters.search.trim().toLowerCase().replace(/^#/, '');
     const filtered = overview.monthTransactions.filter(function (tx) {
       if (filters.type !== 'all' && tx.type !== filters.type) return false;
       if (filters.category !== 'all' && tx.categoryId !== filters.category) return false;
       if (filters.nature !== 'all' && tx.nature !== filters.nature) return false;
       if (filters.payment !== 'all' && tx.paymentMethod !== filters.payment) return false;
       if (filters.cardId !== 'all' && tx.cardId !== filters.cardId) return false;
-      if (q && !(tx.description + ' ' + (tx.notes || '')).toLowerCase().includes(q)) return false;
+      if (q && !(tx.description + ' ' + (tx.notes || '') + ' ' + (tx.tags || '')).toLowerCase().includes(q)) return false;
       return true;
     }).sort(function (a, b) {
       const mul = sortState.dir === 'asc' ? 1 : -1;
@@ -1602,6 +1633,12 @@
       const sign = tx.type === 'income' ? '+' : '-';
       const isChecked = selectedTxIds.has(tx.id);
 
+      const tagsHtml = tx.tags
+        ? '<div class="tag-list-inline">' + tx.tags.split(',').map(function (t) { return t.trim(); }).filter(Boolean).map(function (t) {
+            return '<button type="button" class="tag-pill" data-filter-tag="' + escapeHtml(t) + '" title="Filtrar por #' + escapeHtml(t) + '">#' + escapeHtml(t) + '</button>';
+          }).join('') + '</div>'
+        : '';
+
       return (
         '<tr>' +
           '<td class="col-check"><input type="checkbox" class="tx-row-check" data-tx-check="' + escapeHtml(tx.id) + '"' + (isChecked ? ' checked' : '') + ' aria-label="Selecionar lançamento" /></td>' +
@@ -1609,6 +1646,7 @@
           '<td>' +
             '<div class="mini-list-title">' + escapeHtml(tx.description) + parcel + projectedBadge + '</div>' +
             (tx.notes ? '<div class="mini-list-sub">' + escapeHtml(tx.notes) + '</div>' : '') +
+            tagsHtml +
           '</td>' +
           '<td>' + renderCatPillHtml(cat) + '</td>' +
           '<td>' + natureBadge + ' <span class="mini-list-sub">' + escapeHtml(payText) + '</span></td>' +
@@ -2497,6 +2535,8 @@
         statusHtml = '<span class="badge badge-open">Já importado</span>';
       } else if (it.isBillPayment) {
         statusHtml = '<span class="badge badge-variavel">Pgto Fatura (ignorado)</span>';
+      } else if (it.isCardRefund) {
+        statusHtml = '<span class="badge badge-projected">Estorno Cartão</span>';
       } else if (it.matchedRule) {
         statusHtml = '<span class="badge badge-paid">Regra: ' + escapeHtml(it.matchedRule) + '</span>';
       } else {
@@ -2530,7 +2570,7 @@
           '<td><input type="checkbox" class="imp-check" data-imp-idx="' + idx + '"' + (it.selected ? ' checked' : '') + ' /></td>' +
           '<td class="num"><div>' + escapeHtml(formatDateBR(it.date)) + '</div><div class="mini-list-sub">Fat. ' + escapeHtml(formatMonthShort(displayBm)) + '</div></td>' +
           '<td><strong>' + escapeHtml(it.description) + '</strong>' + parcelBadge + '</td>' +
-          '<td><select class="select preview-cat-select" data-imp-cat="' + idx + '">' + catOptions + '</select></td>' +
+          '<td><div class="preview-cat-cell"><select class="select preview-cat-select" data-imp-cat="' + idx + '">' + catOptions + '</select><button type="button" class="quick-rule-btn" data-imp-rule="' + idx + '" title="Salvar regra automática para esta descrição">+ Regra</button></div></td>' +
           '<td>' + statusHtml + '</td>' +
           '<td class="num ' + amtCls + '"><strong>' + sign + ' ' + escapeHtml(formatCurrency(it.amount)) + '</strong></td>' +
         '</tr>'
@@ -2629,9 +2669,11 @@
         ? pmt * (1 - Math.pow(1 + r, -n)) / r
         : pmt * n;
       return {
+        name: ls.loan.name || 'Empréstimo',
         balance: pv,
         pmt: pmt,
-        rate: r
+        rate: r,
+        paidOff: false
       };
     }).sort(function (a, b) {
       if (b.rate !== a.rate) return b.rate - a.rate;
@@ -2642,6 +2684,7 @@
     const totalMonthlyBudget = baseBudget + extraMonthly;
     let months = 0;
     let totalInterest = 0;
+    const schedule = [];
 
     while (months < 360) {
       const anyOpen = accounts.some(function (a) { return a.balance > 0.01; });
@@ -2649,31 +2692,69 @@
       months++;
 
       let available = totalMonthlyBudget;
+      let monthPaid = 0;
+      let monthInterest = 0;
+      const paidOffThisMonth = [];
+
       accounts.forEach(function (a) {
         if (a.balance <= 0.01) return;
         const interest = a.balance * a.rate;
         totalInterest += interest;
+        monthInterest += interest;
         a.balance += interest;
         const pay = Math.min(a.balance, Math.min(a.pmt, available));
         a.balance -= pay;
         available -= pay;
+        monthPaid += pay;
       });
 
-      // Direciona todo excedente (extra + parcelas liberadas) pelo método Avalanche
       for (let i = 0; i < accounts.length && available > 0.01; i++) {
         if (accounts[i].balance <= 0.01) continue;
         const extraPay = Math.min(accounts[i].balance, available);
         accounts[i].balance -= extraPay;
         available -= extraPay;
+        monthPaid += extraPay;
       }
+
+      let remainingTotal = 0;
+      accounts.forEach(function (a) {
+        if (a.balance <= 0.01) {
+          a.balance = 0;
+          if (!a.paidOff) {
+            a.paidOff = true;
+            paidOffThisMonth.push(a.name);
+          }
+        }
+        remainingTotal += a.balance;
+      });
+
+      schedule.push({
+        monthIndex: months,
+        paid: monthPaid,
+        interest: monthInterest,
+        remaining: remainingTotal,
+        paidOffNames: paidOffThisMonth
+      });
     }
 
-    return { months: months, totalInterest: totalInterest };
+    return { months: months, totalInterest: totalInterest, schedule: schedule };
   }
+
+  function formatOffsetMonthLabel(offsetMonths) {
+    const parts = String(selectedMonth || '2026-12').split('-').map(Number);
+    const base = new Date(parts[0] || 2026, (parts[1] || 12) - 1 + offsetMonths, 1);
+    const monthsPt = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+    return monthsPt[base.getMonth()] + '/' + base.getFullYear();
+  }
+
+  let showAllLoanProjectionMonths = false;
 
   function renderLoanExtraSimulator() {
     const resEl = $('loan-sim-result');
     const inpEl = $('loan-sim-extra');
+    const projCard = $('loan-projection-card');
+    const projBody = $('loan-projection-body');
+    const projBadge = $('loan-projection-eta-badge');
     if (!resEl || !inpEl || !overview) return;
 
     const active = ((overview.loans && overview.loans.items) || []).filter(function (ls) {
@@ -2682,6 +2763,7 @@
 
     if (active.length === 0) {
       resEl.innerHTML = '<div class="empty-state">Cadastre um empréstimo ativo para simular amortização antecipada.</div>';
+      if (projCard) projCard.hidden = true;
       return;
     }
 
@@ -2709,6 +2791,63 @@
           '<span class="loan-sim-metric-sub">Priorizando maior taxa a.m.</span>' +
         '</div>' +
       '</div>';
+
+    if (projCard && projBody) {
+      const sched = accelerated.schedule || [];
+      if (sched.length === 0) {
+        projCard.hidden = true;
+        return;
+      }
+      projCard.hidden = false;
+      if (projBadge) {
+        projBadge.textContent = 'Quitação prevista: ' + formatOffsetMonthLabel(accelerated.months) + ' (' + accelerated.months + 'm)';
+      }
+
+      const limit = showAllLoanProjectionMonths ? sched.length : 12;
+      const visibleRows = sched.slice(0, limit);
+      const hasMore = sched.length > 12 && !showAllLoanProjectionMonths;
+
+      let rowsHtml = visibleRows.map(function (row) {
+        const label = formatOffsetMonthLabel(row.monthIndex);
+        const milestone = row.paidOffNames.length > 0
+          ? row.paidOffNames.map(function (n) {
+              return '<span class="badge badge-ok">Quitado: ' + escapeHtml(n) + '</span>';
+            }).join(' ')
+          : '<span class="mini-list-sub">Em amortização</span>';
+
+        return (
+          '<tr>' +
+            '<td><strong>' + escapeHtml(label) + '</strong> <span class="mini-list-sub">(' + row.monthIndex + 'º mês)</span></td>' +
+            '<td class="num">' + escapeHtml(formatCurrency(row.paid)) + '</td>' +
+            '<td class="num">' + escapeHtml(formatCurrency(row.interest)) + '</td>' +
+            '<td class="num"><strong>' + escapeHtml(formatCurrency(row.remaining)) + '</strong></td>' +
+            '<td>' + milestone + '</td>' +
+          '</tr>'
+        );
+      }).join('');
+
+      if (hasMore) {
+        const last = sched[sched.length - 1];
+        rowsHtml +=
+          '<tr><td colspan="5" style="text-align:center;">' +
+            '<button type="button" id="btn-toggle-loan-proj" class="btn btn-secondary btn-sm">Ver todos os ' + sched.length + ' meses (quitação em ' + escapeHtml(formatOffsetMonthLabel(last.monthIndex)) + ')</button>' +
+          '</td></tr>';
+      } else if (sched.length > 12) {
+        rowsHtml +=
+          '<tr><td colspan="5" style="text-align:center;">' +
+            '<button type="button" id="btn-toggle-loan-proj" class="btn btn-secondary btn-sm">Mostrar apenas os próximos 12 meses</button>' +
+          '</td></tr>';
+      }
+
+      projBody.innerHTML = rowsHtml;
+      const toggleBtn = $('btn-toggle-loan-proj');
+      if (toggleBtn) {
+        toggleBtn.addEventListener('click', function () {
+          showAllLoanProjectionMonths = !showAllLoanProjectionMonths;
+          renderLoanExtraSimulator();
+        });
+      }
+    }
   }
 
   function populateLoanStartSelectors() {
@@ -3817,8 +3956,9 @@
       populateBillingMonthOptions($('tx-billing-month'), selectedMonth, true, editing.billingMonth);
       if ($('tx-billing-month')) $('tx-billing-month').value = editing.billingMonth || 'auto';
       $('tx-notes').value = editing.notes || '';
+      if ($('tx-tags')) $('tx-tags').value = editing.tags || '';
       if ($('tx-optional-details')) {
-        $('tx-optional-details').open = editing.nature === 'fixa' || Boolean(editing.notes);
+        $('tx-optional-details').open = editing.nature === 'fixa' || Boolean(editing.notes) || Boolean(editing.tags);
       }
     } else {
       $('modal-tx-title').textContent = 'Novo Lançamento';
@@ -3836,6 +3976,7 @@
       populateBillingMonthOptions($('tx-billing-month'), selectedMonth, true, null);
       if ($('tx-billing-month')) $('tx-billing-month').value = preselectedCardId ? selectedMonth : 'auto';
       $('tx-notes').value = '';
+      if ($('tx-tags')) $('tx-tags').value = '';
       if ($('tx-optional-details')) $('tx-optional-details').open = false;
       if (preselectedCardId) $('tx-card').value = preselectedCardId;
       else if (overview.cards[0]) $('tx-card').value = overview.cards[0].card.id;
@@ -4063,14 +4204,22 @@
       btn.addEventListener('click', function () { switchView(btn.getAttribute('data-view')); });
     });
 
+    let modalBackdropMouseDownTarget = null;
+    document.addEventListener('mousedown', function (ev) {
+      modalBackdropMouseDownTarget = ev.target.classList.contains('modal-backdrop') ? ev.target : null;
+    });
+
     document.addEventListener('click', function (ev) {
       const gotoBtn = ev.target.closest('[data-goto]');
       if (gotoBtn) { switchView(gotoBtn.getAttribute('data-goto')); return; }
 
-      const closeTarget = ev.target.getAttribute('data-close-modal');
-      if (closeTarget) { closeModal(closeTarget); return; }
+      const closeBtn = ev.target.closest('[data-close-modal]');
+      if (closeBtn) { closeModal(closeBtn.getAttribute('data-close-modal')); return; }
 
-      if (ev.target.classList.contains('modal-backdrop')) { ev.target.hidden = true; }
+      if (ev.target.classList.contains('modal-backdrop') && ev.target === modalBackdropMouseDownTarget) {
+        ev.target.hidden = true;
+      }
+      modalBackdropMouseDownTarget = null;
     });
 
     // Atalhos de teclado executivos
@@ -4559,7 +4708,8 @@
         cardId: isCredit ? ($('tx-card').value || null) : null,
         installments: installments,
         notes: $('tx-notes').value.trim(),
-        billingMonth: isCredit && chosenBm && chosenBm !== 'auto' ? chosenBm : null
+        billingMonth: isCredit && chosenBm && chosenBm !== 'auto' ? chosenBm : null,
+        tags: $('tx-tags') ? $('tx-tags').value.trim() : ''
       };
 
       try {
@@ -6412,6 +6562,59 @@
       syncTrigger();
     });
   }
+
+  window.__mapbuy = {
+    getOverview: function () { return overview; },
+    getSelectedMonth: function () { return selectedMonth; },
+    setSelectedMonth: function (mk) {
+      if (mk && mk !== selectedMonth) {
+        selectedMonth = mk;
+        saveUiNavState();
+        refreshOverview();
+      }
+    },
+    api: api,
+    refreshOverview: refreshOverview,
+    openModal: openModal,
+    closeModal: closeModal,
+    openConfirmModal: openConfirmModal,
+    showToast: showToast,
+    formatCurrency: formatCurrency,
+    escapeHtml: escapeHtml,
+    filterByTag: function (tag) {
+      filters.search = '#' + tag;
+      if ($('filter-search')) $('filter-search').value = '#' + tag;
+      switchView('transactions');
+    },
+    createRuleFromImportPreview: async function (idx) {
+      if (!importPreviewData || !importPreviewData.items[idx]) return;
+      const it = importPreviewData.items[idx];
+      const cleaned = String(it.description || '').replace(/\s+\d+\/\d+\b.*$/, '').replace(/\s*-\s*parcela.*$/i, '').trim().slice(0, 45);
+      if (!cleaned) return;
+      try {
+        await api('/api/rules', {
+          method: 'POST',
+          body: JSON.stringify({
+            keyword: cleaned,
+            categoryId: it.categoryId,
+            nature: it.nature || 'variavel',
+            applyToExisting: true
+          })
+        });
+        const kwLower = cleaned.toLowerCase();
+        importPreviewData.items.forEach(function (row) {
+          if (row.type === it.type && String(row.description || '').toLowerCase().includes(kwLower)) {
+            row.categoryId = it.categoryId;
+            row.matchedRule = cleaned;
+          }
+        });
+        renderImportPreviewTable();
+        showToast('Regra "' + cleaned + '" salva e aplicada!');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+  };
 
   document.addEventListener('DOMContentLoaded', function () {
     populateLoanStartSelectors();

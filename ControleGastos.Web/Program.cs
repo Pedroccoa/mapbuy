@@ -113,7 +113,7 @@ public static class Program
         app.Use(async (ctx, next) =>
         {
             ctx.Response.Headers["Content-Security-Policy"] =
-                "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
+                "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
             ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
             ctx.Response.Headers["X-Frame-Options"] = "DENY";
             ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
@@ -164,6 +164,11 @@ public static class Program
 
             ctx.Request.Cookies.TryGetValue(SessionAuthService.SessionCookieName, out string? cookieToken);
             SessionEntry? session = sessionService.ValidateSession(cookieToken);
+
+            if (sessionService.ConsumeExpiredAllSessionsSignal() && vaultRepo.IsUnlocked() && !vaultRepo.IsTelegramKeepAliveEnabled())
+            {
+                vaultRepo.Lock();
+            }
 
             if (session is null || !vaultRepo.IsUnlocked())
             {
@@ -411,7 +416,10 @@ public static class Program
                         InstallmentGroupId = prev.InstallmentGroupId,
                         InstallmentNumber = prev.InstallmentNumber,
                         InstallmentTotal = prev.InstallmentTotal,
-                        Notes = updated.Notes
+                        Notes = updated.Notes,
+                        ExternalId = prev.ExternalId,
+                        Tags = updated.Tags,
+                        RecurringId = prev.RecurringId
                     };
                     return true;
                 });
@@ -1440,6 +1448,7 @@ public static class Program
         });
 
         app.MapAgentEndpoints();
+        Endpoints.WealthAndRecurringEndpoints.Map(app);
 
         return app;
     }
@@ -1647,6 +1656,19 @@ public static class Program
     {
         static bool HasWebRoot(string dir) => File.Exists(Path.Combine(dir, "wwwroot", "index.html"));
 
+        static string? ProbeAncestors(string? startPath)
+        {
+            if (string.IsNullOrWhiteSpace(startPath)) return null;
+            var cur = new DirectoryInfo(startPath);
+            for (int depth = 0; depth < 6 && cur is not null; depth++, cur = cur.Parent)
+            {
+                if (HasWebRoot(cur.FullName)) return cur.FullName;
+                string sibling = Path.Combine(cur.FullName, "ControleGastos.Web");
+                if (HasWebRoot(sibling)) return sibling;
+            }
+            return null;
+        }
+
         string? processDir = !string.IsNullOrWhiteSpace(Environment.ProcessPath)
             ? Path.GetDirectoryName(Environment.ProcessPath)
             : null;
@@ -1655,15 +1677,12 @@ public static class Program
             return processDir;
         }
 
-        string baseDir = AppContext.BaseDirectory;
-        if (HasWebRoot(baseDir)) return baseDir;
+        string? fromBase = ProbeAncestors(AppContext.BaseDirectory);
+        if (fromBase is not null) return fromBase;
 
-        string cwd = Directory.GetCurrentDirectory();
-        if (HasWebRoot(cwd)) return cwd;
+        string? fromCwd = ProbeAncestors(Directory.GetCurrentDirectory());
+        if (fromCwd is not null) return fromCwd;
 
-        string subProject = Path.Combine(cwd, "ControleGastos.Web");
-        if (HasWebRoot(subProject)) return subProject;
-
-        return !string.IsNullOrEmpty(processDir) ? processDir : cwd;
+        return !string.IsNullOrEmpty(processDir) ? processDir : Directory.GetCurrentDirectory();
     }
 }
